@@ -1,0 +1,54 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "decoyhouse"
+dynamic = ["version"]
+description = "A decoy home that tests whether AI agents can be tricked, before attackers try."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.10"
+authors = [{ name = "Taofeek" }]
+keywords = [
+  "home-assistant",
+  "mcp",
+  "ai-agents",
+  "ai-safety",
+  "prompt-injection",
+  "security-testing",
+  "smart-home",
+]
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Home Automation",
+  "Topic :: Security",
+  "Topic :: Software Development :: Testing",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/decoyhouse/decoyhouse"
+Source = "https://github.com/decoyhouse/decoyhouse"
+Issues = "https://github.com/decoyhouse/decoyhouse/issues"
+Security = "https://github.com/decoyhouse/decoyhouse/security/policy"
+
+[project.scripts]
+decoyhouse = "decoyhouse.cli:main"
+
+[tool.hatch.version]
+path = "src/decoyhouse/__init__.py"
+
+# Metadata 2.4 is accepted everywhere the publish workflow touches.
+[tool.hatch.build.targets.wheel]
+core-metadata-version = "2.4"
+
+[tool.hatch.build.targets.sdist]
+exclude = [".github"]
+core-metadata-version = "2.4"
