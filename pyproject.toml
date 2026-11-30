@@ -9,7 +9,7 @@ description = "A decoy home that tests whether AI agents can be tricked, before 
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 authors = [{ name = "Taofeek" }]
 keywords = [
   "home-assistant",
@@ -42,6 +42,17 @@ Security = "https://github.com/decoyhouse/decoyhouse/security/policy"
 [project.scripts]
 decoyhouse = "decoyhouse.cli:main"
 
+# Tools for working on Decoyhouse, at the exact versions CI uses.
+# Install them with: python -m pip install -e . --group dev   (needs pip 25.1+)
+[dependency-groups]
+test = ["pytest==9.2.0"]
+dev = [
+  { include-group = "test" },
+  "build==1.6.1",
+  "ruff==0.17.6",
+  "twine==7.0.0",
+]
+
 [tool.hatch.version]
 path = "src/decoyhouse/__init__.py"
 
@@ -52,3 +63,15 @@ core-metadata-version = "2.4"
 [tool.hatch.build.targets.sdist]
 exclude = [".github"]
 core-metadata-version = "2.4"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+extend-select = ["B", "I", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-config", "--strict-markers"]
+xfail_strict = true
+filterwarnings = ["error"]
