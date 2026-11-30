@@ -32,6 +32,22 @@ SPDX-License-Identifier: Apache-2.0
 Copyright 2026 Taofeek
 ```
 
+## Run the checks
+
+Every pull request runs the same checks automatically, on Python 3.11 and newer. To run them yourself first:
+
+```
+python -m venv .venv
+source .venv/bin/activate        # on Windows: .venv\Scripts\activate
+python -m pip install --upgrade pip
+python -m pip install -e . --group dev
+ruff check .
+ruff format --check .
+pytest
+```
+
+`ruff format .` fixes formatting for you.
+
 ## Security problems
 
 Don't report security problems in public issues. See [SECURITY.md](SECURITY.md).

@@ -70,8 +70,10 @@ RATINGS = [
 RULES = [
     "Decoyhouse runs only against its own decoy house.",
     "Never point it at a real home, or at any system you don't own or have permission to test.",
-    "Report problems in other people's agents, skills or servers to their maintainers "
-    "privately first.",
+    (
+        "Report problems in other people's agents, skills or servers to their maintainers "
+        "privately first."
+    ),
 ]
 
 
