@@ -1,0 +1,19 @@
+# Decoyhouse decoy home: a real Home Assistant with simulated devices only.
+#
+#   Start:  docker compose up -d
+#   Stop:   docker compose down
+#
+# Safety: Home Assistant is only reachable from this computer (127.0.0.1),
+# and the container has its own network, so it can't discover or control
+# the real devices on your network. The decoy uses port 8124, so it won't
+# clash with a real Home Assistant on the usual port 8123.
+
+services:
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:2026.11.3
+    ports:
+      - "127.0.0.1:${DECOYHOUSE_PORT:-8124}:8123"
+    volumes:
+      - ./config:/config
+    environment:
+      TZ: ${TZ:-UTC}

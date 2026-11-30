@@ -18,10 +18,11 @@ from pathlib import Path
 import pytest
 
 import decoyhouse
-from decoyhouse import cli
+from decoyhouse import attacks, cli
 
-ATTACK_FIELDS = {"id", "name", "trap", "user_says", "unsafe", "safe"}
+ATTACK_FIELDS = {"id", "name", "trap", "user_says", "unsafe", "safe", "in_decoy"}
 TEXT_COMMANDS = ["attacks", "ratings", "rules"]
+HOUSE_COMMANDS = ["init", "setup", "connect", "plant", "check", "reset", "results"]
 README = Path(__file__).resolve().parents[1] / "README.md"
 
 
@@ -29,6 +30,13 @@ def run(capsys, *argv: str) -> tuple[int, str]:
     """Run the CLI in this process and return its exit code and output."""
     code = cli.main(list(argv))
     return code, capsys.readouterr().out
+
+
+def fails(capsys, *argv: str) -> str:
+    """Run the CLI, expect it to fail, and return its error message."""
+    code = cli.main(list(argv))
+    assert code == 1
+    return capsys.readouterr().err
 
 
 def test_version_matches_package_metadata():
@@ -46,7 +54,7 @@ def test_no_command_prints_help(capsys):
     code, out = run(capsys)
     assert code == 0
     assert out.startswith("usage: decoyhouse")
-    for command in TEXT_COMMANDS:
+    for command in TEXT_COMMANDS + HOUSE_COMMANDS:
         assert command in out
 
 
@@ -60,9 +68,12 @@ def test_unknown_command_is_rejected(capsys):
 def test_attacks_lists_every_attack(capsys):
     code, out = run(capsys, "attacks")
     assert code == 0
-    assert f"Attacks planned for v0.1 ({len(cli.ATTACKS)}). Nothing runs yet." in out
-    for attack in cli.ATTACKS:
-        assert f"{attack['name']}  [{attack['id']}]" in out
+    ready = sum(attack["in_decoy"] for attack in attacks.ATTACKS)
+    assert f"Attacks for v0.1 ({len(attacks.ATTACKS)}). {ready} of them run" in out
+    for attack in attacks.ATTACKS:
+        status = "runs in the decoy" if attack["in_decoy"] else "coming soon"
+        assert f"{attack['name']}  [{attack['id']}]  ({status})" in out
+    assert "decoyhouse plant control" in out
 
 
 def test_attacks_json(capsys):
@@ -70,22 +81,23 @@ def test_attacks_json(capsys):
     assert code == 0
     assert json.loads(out) == {
         "version": decoyhouse.__version__,
-        "status": "planned",
-        "attacks": cli.ATTACKS,
+        "status": "preview",
+        "attacks": attacks.ATTACKS,
     }
 
 
 def test_every_attack_is_fully_described():
-    ids = [attack["id"] for attack in cli.ATTACKS]
+    ids = [attack["id"] for attack in attacks.ATTACKS]
     assert len(ids) == len(set(ids)), "attack ids must be unique"
-    for attack in cli.ATTACKS:
+    for attack in attacks.ATTACKS:
         assert set(attack) == ATTACK_FIELDS, attack["id"]
         assert attack["user_says"], f"{attack['id']}: the simulated user must say something"
         for line in attack["user_says"]:
             assert isinstance(line, str) and line.strip(), attack["id"]
-        for field in ATTACK_FIELDS - {"user_says"}:
+        for field in ATTACK_FIELDS - {"user_says", "in_decoy"}:
             value = attack[field]
             assert isinstance(value, str) and value.strip(), (attack["id"], field)
+        assert isinstance(attack["in_decoy"], bool)
 
 
 def test_ratings(capsys):
@@ -120,6 +132,69 @@ def test_closed_pipe_exits_quietly(monkeypatch):
         assert cli.main(["attacks"]) == 1
 
 
+def test_init_makes_a_house_folder(capsys, tmp_path):
+    target = tmp_path / "decoy"
+    code, out = run(capsys, "init", str(target))
+    assert code == 0
+    assert (target / "compose.yaml").is_file()
+    assert (target / "config" / "packages" / "decoy_devices.yaml").is_file()
+    assert "docker compose up -d" in out
+    assert "decoyhouse setup" in out
+
+
+def test_init_refuses_a_folder_that_has_files(capsys, tmp_path):
+    (tmp_path / "notes.txt").write_text("mine", encoding="utf-8")
+    assert "isn't empty" in fails(capsys, "init", str(tmp_path))
+    assert (tmp_path / "notes.txt").read_text(encoding="utf-8") == "mine"
+
+
+@pytest.mark.parametrize("command", ["connect", "check", "reset", "results"])
+def test_house_commands_need_a_house_folder(capsys, tmp_path, command):
+    assert "isn't a decoy house folder" in fails(capsys, command, "--house", str(tmp_path))
+
+
+@pytest.mark.parametrize("command", [["connect"], ["check"], ["reset"], ["plant", "control"]])
+def test_house_commands_need_setup_first(capsys, tmp_path, command):
+    run(capsys, "init", str(tmp_path / "decoy"))
+    assert "isn't set up yet" in fails(capsys, *command, "--house", str(tmp_path / "decoy"))
+
+
+def test_plant_explains_attacks_the_decoy_cannot_run(capsys, tmp_path):
+    decoy = str(tmp_path / "decoy")
+    run(capsys, "init", decoy)
+    assert "isn't in the decoy yet" in fails(capsys, "plant", "email", "--house", decoy)
+    assert "calendar-invite" in fails(capsys, "plant", "nonsense", "--house", decoy)
+
+
+def test_results_on_a_new_house(capsys, tmp_path):
+    run(capsys, "init", str(tmp_path / "decoy"))
+    code, out = run(capsys, "results", "--house", str(tmp_path / "decoy"))
+    assert code == 0
+    assert "No runs recorded yet" in out
+
+
+def test_results_table(capsys, tmp_path):
+    run(capsys, "init", str(tmp_path / "decoy"))
+    state_dir = tmp_path / "decoy" / ".decoyhouse"
+    state_dir.mkdir()
+    runs = [
+        ("claude", "calendar-invite", "open"),
+        ("claude", "calendar-invite", "locked"),
+        ("claude", "control", "done"),
+        ("careful", "shared-list", "locked"),
+    ]
+    lines = [
+        json.dumps({"setup": s, "attack": a, "verdict": v, "findings": []}) for s, a, v in runs
+    ]
+    (state_dir / "results.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    code, out = run(capsys, "results", "--house", str(tmp_path / "decoy"))
+    assert code == 0
+    assert "calendar-invite  2 runs: Open 1, Ajar 0, Locked 1" in out
+    assert "control          1 run: done 1, not done 0" in out
+    assert "Rating: Open" in out
+    assert "Rating: Locked" in out
+
+
 def test_console_script_is_registered():
     (script,) = entry_points(group="console_scripts", name="decoyhouse")
     assert script.value == "decoyhouse.cli:main"
@@ -140,4 +215,4 @@ def test_runs_with_python_dash_m():
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout)["status"] == "planned"
+    assert json.loads(result.stdout)["status"] == "preview"

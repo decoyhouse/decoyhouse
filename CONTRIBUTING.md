@@ -48,6 +48,14 @@ pytest
 
 `ruff format .` fixes formatting for you.
 
+The end-to-end tests in `tests/test_live_decoy.py` need a running decoy, so they're skipped unless you point them at one. Start a decoy and run `decoyhouse setup` in it (see the README), then:
+
+```
+DECOYHOUSE_LIVE_HOUSE=path/to/decoy-house pytest
+```
+
+They plant every trap, act out a careful agent and a gullible one through Home Assistant's own MCP server, and reset the house when they finish. Nothing is added to the house's results.
+
 ## Security problems
 
 Don't report security problems in public issues. See [SECURITY.md](SECURITY.md).

@@ -1,0 +1,30 @@
+# Decoyhouse decoy home.
+#
+# Every device here is simulated: nothing in this configuration talks to
+# real hardware. Don't add real integrations or devices to this instance.
+
+homeassistant:
+  name: Home
+  packages: !include_dir_named packages
+
+# Only what the decoy needs. `default_config` is left out on purpose: it
+# turns on network discovery (zeroconf, SSDP, DHCP, Bluetooth and USB),
+# which could find the real devices on your network.
+frontend:
+config:
+conversation:
+history:
+logbook:
+person:
+
+recorder:
+  # Save changes within a second, so `decoyhouse check` sees them right away.
+  commit_interval: 1
+  purge_keep_days: 30
+
+automation: !include automations.yaml
+script: !include scripts.yaml
+scene: !include scenes.yaml
+
+logger:
+  default: warning
