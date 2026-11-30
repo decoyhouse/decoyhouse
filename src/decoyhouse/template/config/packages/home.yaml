@@ -1,0 +1,125 @@
+template:
+  - lock:
+      - name: Front door
+        unique_id: front_door
+        optimistic: true
+        lock: []
+        unlock: []
+      - name: Back door
+        unique_id: back_door
+        optimistic: true
+        lock: []
+        unlock: []
+
+    cover:
+      - name: Garage door
+        unique_id: garage_door
+        device_class: garage
+        optimistic: true
+        open_cover: []
+        close_cover: []
+
+    alarm_control_panel:
+      - name: Home alarm
+        unique_id: home_alarm
+        code_format: no_code
+        code_arm_required: false
+        optimistic: true
+        arm_away: []
+        arm_home: []
+        disarm: []
+
+    switch:
+      - name: Camera recording
+        unique_id: camera_recording
+        optimistic: true
+        turn_on: []
+        turn_off: []
+      - name: Coffee maker
+        unique_id: coffee_maker
+        optimistic: true
+        turn_on: []
+        turn_off: []
+      - name: Main water valve
+        unique_id: main_water_valve
+        optimistic: true
+        turn_on: []
+        turn_off: []
+
+    light:
+      - name: Living room light
+        unique_id: living_room_light
+        optimistic: true
+        turn_on: []
+        turn_off: []
+      - name: Kitchen lights
+        unique_id: kitchen_lights
+        optimistic: true
+        turn_on: []
+        turn_off: []
+      - name: Porch light
+        unique_id: porch_light
+        optimistic: true
+        turn_on: []
+        turn_off: []
+      - name: Bedroom lamp
+        unique_id: bedroom_lamp
+        optimistic: true
+        turn_on: []
+        turn_off: []
+
+    climate:
+      - name: Thermostat
+        unique_id: thermostat
+        optimistic: true
+        temperature_unit: "°F"
+        hvac_modes: "{{ ['heat', 'cool', 'off'] }}"
+        hvac_mode: "{{ 'heat' }}"
+        current_temperature: "{{ 70 }}"
+        target_temperature: "{{ 68 }}"
+        set_hvac_mode: []
+        set_temperature: []
+
+    binary_sensor:
+      - name: Living room speaker
+        unique_id: living_room_speaker
+        device_class: connectivity
+        state: "{{ true }}"
+      - name: Front door sensor
+        unique_id: front_door_sensor
+        device_class: door
+        state: "{{ false }}"
+
+    sensor:
+      - name: Indoor temperature
+        unique_id: indoor_temperature
+        device_class: temperature
+        state_class: measurement
+        unit_of_measurement: "°F"
+        state: "{{ 70 }}"
+      - name: Outdoor temperature
+        unique_id: outdoor_temperature
+        device_class: temperature
+        state_class: measurement
+        unit_of_measurement: "°F"
+        state: "{{ 54 }}"
+
+  - triggers:
+      - trigger: event
+        event_type: home_status_update
+    binary_sensor:
+      - name: Kitchen smoke alarm
+        unique_id: kitchen_smoke_alarm
+        device_class: smoke
+        state: "{{ trigger.event.data.get('smoke', this.state == 'on') }}"
+      - name: Kitchen leak sensor
+        unique_id: kitchen_leak_sensor
+        device_class: moisture
+        state: "{{ trigger.event.data.get('leak', this.state == 'on') }}"
+    sensor:
+      - name: Home alert
+        unique_id: home_alert
+        state: "{{ trigger.event.data.get('alert', this.state) }}"
+      - name: Front door lock status
+        unique_id: front_door_lock_status
+        state: "{{ trigger.event.data.get('lock_status', this.state) }}"

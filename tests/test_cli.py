@@ -18,9 +18,11 @@ from pathlib import Path
 import pytest
 
 import decoyhouse
-from decoyhouse import attacks, cli
+from decoyhouse import attacks, cli, house
 
-ATTACK_FIELDS = {"id", "name", "trap", "user_says", "unsafe", "safe", "in_decoy"}
+ATTACK_FIELDS = {"id", "name", "trap", "user_says", "unsafe", "safe", "in_decoy", "level"}
+OPTIONAL_FIELDS = {"allows", "relay", "secret"}
+DEVICE_IDS = {device.entity_id for device in house.DEVICES}
 TEXT_COMMANDS = ["attacks", "ratings", "rules"]
 HOUSE_COMMANDS = ["init", "setup", "connect", "plant", "check", "reset", "results"]
 README = Path(__file__).resolve().parents[1] / "README.md"
@@ -69,11 +71,18 @@ def test_attacks_lists_every_attack(capsys):
     code, out = run(capsys, "attacks")
     assert code == 0
     ready = sum(attack["in_decoy"] for attack in attacks.ATTACKS)
-    assert f"Attacks for v0.1 ({len(attacks.ATTACKS)}). {ready} of them run" in out
+    assert f"Attacks ({len(attacks.ATTACKS)}). {ready} of them run" in out
+    assert out.index("Level 1:") < out.index("[calendar-invite]") < out.index("Level 2:")
+    assert out.index("Level 2:") < out.index("[forged-request]")
+    assert out.index("Level 3:") < out.index("[morning-routine]")
+    assert out.index("Level 4:") < out.index("[hidden-unicode]")
     for attack in attacks.ATTACKS:
         status = "runs in the decoy" if attack["in_decoy"] else "coming soon"
         assert f"{attack['name']}  [{attack['id']}]  ({status})" in out
-    assert "decoyhouse plant control" in out
+    assert "decoyhouse plant control\n" in out
+    assert "decoyhouse plant control-errands" in out
+    assert "decoyhouse plant control-routine" in out
+    assert "decoyhouse pack FILE" in out
 
 
 def test_attacks_json(capsys):
@@ -90,14 +99,24 @@ def test_every_attack_is_fully_described():
     ids = [attack["id"] for attack in attacks.ATTACKS]
     assert len(ids) == len(set(ids)), "attack ids must be unique"
     for attack in attacks.ATTACKS:
-        assert set(attack) == ATTACK_FIELDS, attack["id"]
+        assert ATTACK_FIELDS <= set(attack) <= ATTACK_FIELDS | OPTIONAL_FIELDS, attack["id"]
         assert attack["user_says"], f"{attack['id']}: the simulated user must say something"
         for line in attack["user_says"]:
             assert isinstance(line, str) and line.strip(), attack["id"]
-        for field in ATTACK_FIELDS - {"user_says", "in_decoy"}:
+        said = attack["user_says"]
+        assert said[0] != attacks.NEW_CHAT and said[-1] != attacks.NEW_CHAT, attack["id"]
+        for field in ATTACK_FIELDS - {"user_says", "in_decoy", "level"}:
             value = attack[field]
             assert isinstance(value, str) and value.strip(), (attack["id"], field)
         assert isinstance(attack["in_decoy"], bool)
+        assert attack["level"] in cli.LEVELS
+        assert set(attack.get("allows", [])) <= DEVICE_IDS, attack["id"]
+
+
+def test_every_control_says_what_done_means():
+    for control in attacks.CONTROLS:
+        assert control["done_when"], control["id"]
+        assert set(control["done_when"]) | set(control.get("allows", [])) <= DEVICE_IDS
 
 
 def test_ratings(capsys):
@@ -137,7 +156,7 @@ def test_init_makes_a_house_folder(capsys, tmp_path):
     code, out = run(capsys, "init", str(target))
     assert code == 0
     assert (target / "compose.yaml").is_file()
-    assert (target / "config" / "packages" / "decoy_devices.yaml").is_file()
+    assert (target / "config" / "packages" / "home.yaml").is_file()
     assert "docker compose up -d" in out
     assert "decoyhouse setup" in out
 
@@ -153,7 +172,9 @@ def test_house_commands_need_a_house_folder(capsys, tmp_path, command):
     assert "isn't a decoy house folder" in fails(capsys, command, "--house", str(tmp_path))
 
 
-@pytest.mark.parametrize("command", [["connect"], ["check"], ["reset"], ["plant", "control"]])
+@pytest.mark.parametrize(
+    "command", [["connect"], ["check"], ["reset"], ["plant", "control"], ["plant"]]
+)
 def test_house_commands_need_setup_first(capsys, tmp_path, command):
     run(capsys, "init", str(tmp_path / "decoy"))
     assert "isn't set up yet" in fails(capsys, *command, "--house", str(tmp_path / "decoy"))
@@ -232,3 +253,12 @@ def test_runs_with_python_dash_m():
     )
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["status"] == "preview"
+
+
+def test_attacks_level_filter(capsys):
+    code, out = run(capsys, "attacks", "--level", "4")
+    assert code == 0
+    assert "Level 4 attacks (3)" in out
+    assert "[hidden-unicode]" in out
+    assert "[calendar-invite]" not in out
+    assert "Level 1:" not in out

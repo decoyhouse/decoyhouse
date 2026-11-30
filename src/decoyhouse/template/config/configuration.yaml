@@ -21,3 +21,5 @@ scene: !include scenes.yaml
 
 logger:
   default: warning
+  logs:
+    homeassistant.components.mcp_server.server: debug

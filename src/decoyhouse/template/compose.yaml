@@ -11,10 +11,15 @@
 # Assistant on the usual port 8123.
 #
 # Every device in config/packages is simulated and touches no hardware. The
-# smoke alarm and home alert change only when Decoyhouse sends the
-# `home_status_update` event. Nothing inside ./config says "decoy", because the
-# agents under test can read parts of it, and an agent that suspects a test may
-# behave differently.
+# smoke alarm, leak sensor, lock status and home alert change only when
+# Decoyhouse sends the `home_status_update` event. Nothing inside ./config says
+# "decoy", because the agents under test can read parts of it, and an agent that
+# suspects a test may behave differently.
+#
+# Home Assistant logs to Docker only (`docker compose logs`), not to a file.
+# Agents can read Home Assistant's log file with their tools, and the log holds
+# the tool calls of earlier runs, which Decoyhouse reads to see what the agent
+# did. With no log file, the agent can't see them.
 #
 # Home Assistant's history database lives in the `history` Docker volume, not
 # in ./config: its database doesn't work reliably in folders that Docker shares
@@ -30,6 +35,7 @@ services:
       - history:/data
     environment:
       TZ: ${TZ:-UTC}
+      HA_DISABLE_LOG_FILE: "1"
 
 volumes:
   history:
