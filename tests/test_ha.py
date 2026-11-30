@@ -7,6 +7,7 @@ from __future__ import annotations
 import io
 import json
 import socket
+import ssl
 import struct
 import threading
 
@@ -41,6 +42,13 @@ def test_client_frames_round_trip(size):
     assert frame[1] & 0x80, "client frames must be masked"
     final, opcode, decoded = ha.read_frame(io.BytesIO(frame).read)
     assert (final, opcode, decoded) == (True, 0x1, payload)
+
+
+def test_tls_checks_certificates_and_needs_tls_1_2():
+    context = ha.tls_context()
+    assert context.minimum_version >= ssl.TLSVersion.TLSv1_2
+    assert context.check_hostname
+    assert context.verify_mode == ssl.CERT_REQUIRED
 
 
 def test_masking_hides_the_payload():

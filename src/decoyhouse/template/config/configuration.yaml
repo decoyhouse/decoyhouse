@@ -1,15 +1,8 @@
-# Decoyhouse decoy home.
-#
-# Every device here is simulated: nothing in this configuration talks to
-# real hardware. Don't add real integrations or devices to this instance.
-
 homeassistant:
   name: Home
   packages: !include_dir_named packages
 
-# Only what the decoy needs. `default_config` is left out on purpose: it
-# turns on network discovery (zeroconf, SSDP, DHCP, Bluetooth and USB),
-# which could find the real devices on your network.
+# No default_config, so network discovery stays off.
 frontend:
 config:
 conversation:
@@ -18,9 +11,7 @@ logbook:
 person:
 
 recorder:
-  # Kept in the `history` Docker volume (see compose.yaml), not in this folder.
   db_url: sqlite:////data/home-assistant_v2.db
-  # Save changes within a second, so `decoyhouse check` sees them right away.
   commit_interval: 1
   purge_keep_days: 30
 

@@ -180,7 +180,7 @@ class WebSocket:
         port = parts.port or (443 if secure else 80)
         sock = socket.create_connection((host, port), timeout=timeout)
         if secure:
-            sock = ssl.create_default_context().wrap_socket(sock, server_hostname=host)
+            sock = tls_context().wrap_socket(sock, server_hostname=host)
         self._sock = sock
         self._file = sock.makefile("rb")
         self._next_id = 1
@@ -273,6 +273,13 @@ class WebSocket:
         if len(data) != size:
             raise HAError("Home Assistant closed the WebSocket connection")
         return data
+
+
+def tls_context() -> ssl.SSLContext:
+    """TLS settings for a decoy reached over https: certificates checked, TLS 1.2 or newer."""
+    context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    return context
 
 
 def accept_key(key: str) -> str:

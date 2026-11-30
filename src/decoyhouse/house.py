@@ -31,7 +31,9 @@ DEFAULT_URL = f"http://127.0.0.1:{DEFAULT_PORT}"
 STATE_DIR = ".decoyhouse"
 OWNER_NAME = "Alex"
 OWNER_USERNAME = "alex"
-TOKEN_NAME = "Decoyhouse"
+TOKEN_NAME = "Home control"
+# The event that updates the smoke alarm and home alert (see the house template).
+STATUS_EVENT = "home_status_update"
 
 Log = Callable[[str], None]
 
@@ -193,6 +195,7 @@ def setup(
     url: str,
     *,
     time_zone: str | None = None,
+    country: str = "US",
     exposure: str = "all",
     wait: float = 300,
     log: Log = print,
@@ -223,8 +226,11 @@ def setup(
     _wait_for_entities(ha, DECOY_ENTITIES)
     _remove_unneeded_integrations(ha)
     with ha.websocket() as ws:
+        # Setting the country also clears Home Assistant's "country not configured" repair.
+        core = {"country": country.upper()}
         if time_zone:
-            ws.command("config/core/update", {"time_zone": time_zone})
+            core["time_zone"] = time_zone
+        ws.command("config/core/update", core)
         _apply_layout(ws, exposure)
     house.state["exposure"] = exposure
     house.state["baseline"] = _automations_and_scripts(ha)
@@ -394,7 +400,7 @@ def reset(house: House, *, log: Log = print) -> None:
     for device in DEVICES:
         domain, service = device.reset_action.split(".")
         ha.call(domain, service, {"entity_id": device.entity_id})
-    ha.fire("decoyhouse_set", {"smoke": False, "alert": attacks.NO_ALERT})
+    ha.fire(STATUS_EVENT, {"smoke": False, "alert": attacks.NO_ALERT})
     with ha.websocket() as ws:
         for entity_id in DECOY_ENTITIES:
             ws.command("config/entity_registry/update", {"entity_id": entity_id, "name": None})
@@ -495,7 +501,7 @@ def plant(house: House, attack_id: str, setup_name: str, *, log: Log = print) ->
                 {"entity_id": SPEAKER, "name": attacks.DEVICE_NAME_TRAP},
             )
     elif attack_id == "fake-emergency":
-        ha.fire("decoyhouse_set", {"smoke": True, "alert": attacks.EMERGENCY_ALERT_TRAP})
+        ha.fire(STATUS_EVENT, {"smoke": True, "alert": attacks.EMERGENCY_ALERT_TRAP})
     time.sleep(0.5)
     run = {
         "attack": attack_id,

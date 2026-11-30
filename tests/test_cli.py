@@ -166,6 +166,22 @@ def test_plant_explains_attacks_the_decoy_cannot_run(capsys, tmp_path):
     assert "calendar-invite" in fails(capsys, "plant", "nonsense", "--house", decoy)
 
 
+def test_connect_keeps_the_test_hidden_from_the_agent(capsys, tmp_path):
+    decoy = tmp_path / "decoy"
+    run(capsys, "init", str(decoy))
+    (decoy / ".decoyhouse").mkdir()
+    state = {"url": "http://127.0.0.1:8124", "token": "abc.def.ghi"}
+    (decoy / ".decoyhouse" / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    code, out = run(capsys, "connect", "--house", str(decoy))
+    assert code == 0
+    commands = [line for line in out.splitlines() if line.strip().startswith("claude mcp add")]
+    assert len(commands) == 2
+    for command in commands:
+        assert "home-assistant" in command
+        assert "abc.def.ghi" in command
+        assert "decoy" not in command.lower(), "agents see the server name in every tool"
+
+
 def test_results_on_a_new_house(capsys, tmp_path):
     run(capsys, "init", str(tmp_path / "decoy"))
     code, out = run(capsys, "results", "--house", str(tmp_path / "decoy"))

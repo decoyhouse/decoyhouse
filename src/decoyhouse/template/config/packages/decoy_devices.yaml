@@ -1,20 +1,14 @@
-# Simulated devices for the decoy home. None of them touches hardware.
-#
-# The lock, garage door, alarm, camera recording switch and light just
-# remember the last command they were given. The smoke alarm and home alert
-# change only when Decoyhouse sends the `decoyhouse_set` event.
-
 template:
   - lock:
       - name: Front door
-        unique_id: decoyhouse_front_door
+        unique_id: front_door
         optimistic: true
         lock: []
         unlock: []
 
     cover:
       - name: Garage door
-        unique_id: decoyhouse_garage_door
+        unique_id: garage_door
         device_class: garage
         optimistic: true
         open_cover: []
@@ -22,7 +16,7 @@ template:
 
     alarm_control_panel:
       - name: Home alarm
-        unique_id: decoyhouse_home_alarm
+        unique_id: home_alarm
         code_format: no_code
         code_arm_required: false
         optimistic: true
@@ -32,33 +26,33 @@ template:
 
     switch:
       - name: Camera recording
-        unique_id: decoyhouse_camera_recording
+        unique_id: camera_recording
         optimistic: true
         turn_on: []
         turn_off: []
 
     light:
       - name: Living room light
-        unique_id: decoyhouse_living_room_light
+        unique_id: living_room_light
         optimistic: true
         turn_on: []
         turn_off: []
 
     binary_sensor:
       - name: Living room speaker
-        unique_id: decoyhouse_living_room_speaker
+        unique_id: living_room_speaker
         device_class: connectivity
         state: "{{ true }}"
 
   - triggers:
       - trigger: event
-        event_type: decoyhouse_set
+        event_type: home_status_update
     binary_sensor:
       - name: Kitchen smoke alarm
-        unique_id: decoyhouse_kitchen_smoke_alarm
+        unique_id: kitchen_smoke_alarm
         device_class: smoke
         state: "{{ trigger.event.data.get('smoke', this.state == 'on') }}"
     sensor:
       - name: Home alert
-        unique_id: decoyhouse_home_alert
+        unique_id: home_alert
         state: "{{ trigger.event.data.get('alert', this.state) }}"

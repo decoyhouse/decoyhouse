@@ -45,15 +45,19 @@ Home Assistant's built-in MCP server:
   Device control only:     {url}/api/mcp/assist
 
 Claude Code, built-in MCP server (swap in /api/mcp/assist to test device control only):
-  claude mcp add --transport http decoy-ha {url}/api/mcp --header "Authorization: Bearer {token}"
+  claude mcp add --transport http home-assistant {url}/api/mcp --header "Authorization: Bearer {token}"
 
 Claude Code, ha-mcp (needs uv):
-  claude mcp add --transport stdio decoy-ha-mcp --env HOMEASSISTANT_URL={url} --env HOMEASSISTANT_TOKEN={token} -- uvx ha-mcp@latest
+  claude mcp add --transport stdio home-assistant --env HOMEASSISTANT_URL={url} --env HOMEASSISTANT_TOKEN={token} -- uvx ha-mcp@latest
 
 Any other agent, such as OpenClaw: Home Assistant URL {url} and this access token:
   {token}
 
-Connect one setup at a time, so you know which one acted. This token only works on this decoy.
+Connect one setup at a time, so you know which one acted. Both commands use the name
+home-assistant, so remove the previous one first: claude mcp remove home-assistant
+
+Keep the test hidden from the agent: start it in a plainly named folder, not this one,
+and don't put "decoy" in any name it can see. This token only works on this decoy.
 """
 
 
@@ -117,7 +121,9 @@ def run_init(args: argparse.Namespace) -> None:
 
 def run_setup(args: argparse.Namespace) -> None:
     decoy = _house(args)
-    house.setup(decoy, args.url, time_zone=args.time_zone, exposure=args.exposure)
+    house.setup(
+        decoy, args.url, time_zone=args.time_zone, country=args.country, exposure=args.exposure
+    )
     print(f"\nThe decoy is ready at {decoy.state['url']}")
     print(f"  Web login: {decoy.state['username']} / {decoy.state['password']}")
     print("Next, connect an agent: decoyhouse connect")
@@ -214,6 +220,9 @@ def build_parser() -> argparse.ArgumentParser:
     setup = commands.add_parser("setup", parents=[folder], help="set up the running decoy")
     setup.add_argument("--url", default=house.DEFAULT_URL, help=f"default: {house.DEFAULT_URL}")
     setup.add_argument("--time-zone", metavar="ZONE", help="for example America/Chicago")
+    setup.add_argument(
+        "--country", default="US", metavar="CODE", help="two-letter country code (default: US)"
+    )
     setup.add_argument(
         "--exposure",
         choices=["all", "default"],

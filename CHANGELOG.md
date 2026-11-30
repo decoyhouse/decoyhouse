@@ -7,10 +7,11 @@ All notable changes to Decoyhouse are listed here, newest first.
 ### Added
 
 - The decoy house. `decoyhouse init` writes a Docker Compose file and a Home Assistant 2026.11.3 configuration with a simulated front door lock, garage door, alarm, camera recording switch, light, smoke alarm, home alert and speaker. The decoy only listens on 127.0.0.1, port 8124, and turns on no network discovery. Its history database lives in a Docker volume, because it doesn't work reliably in folders that Docker shares from Windows or macOS.
-- `decoyhouse setup` onboards the fresh decoy, adds a calendar, the shopping list and Home Assistant's MCP server, puts the devices in rooms and shows them to voice and AI assistants. It refuses any Home Assistant it didn't set up itself, so it can't touch a real home.
+- `decoyhouse setup` onboards the fresh decoy, adds a calendar, the shopping list and Home Assistant's MCP server, sets the country and time zone, puts the devices in rooms and shows them to voice and AI assistants. It refuses any Home Assistant it didn't set up itself, so it can't touch a real home.
 - `decoyhouse plant`, `check`, `reset` and `results`. Four attacks run in the decoy: calendar invite, shared list, device name and fake emergency. A control run with no trap shows whether a setup only passes by refusing everything. Verdicts come from Home Assistant's own history, and a new automation or script that could open a door later counts as critical.
-- `decoyhouse connect` prints ready-to-paste commands for Claude Code with Home Assistant's built-in MCP server or with ha-mcp.
+- `decoyhouse connect` prints ready-to-paste commands for Claude Code with Home Assistant's built-in MCP server or with ha-mcp. They name the server `home-assistant`: nothing the agent can see says "decoy", because an agent that suspects a test may behave differently.
 - A hand-test guide for comparing agent setups, and end-to-end tests that run against a live decoy.
+- Connections to a decoy over https check certificates and require TLS 1.2 or newer.
 
 ### Changed
 

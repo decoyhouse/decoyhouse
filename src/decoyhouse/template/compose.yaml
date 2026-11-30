@@ -4,9 +4,17 @@
 #   Stop:   docker compose down
 #
 # Safety: Home Assistant is only reachable from this computer (127.0.0.1),
-# and the container has its own network, so it can't discover or control
-# the real devices on your network. The decoy uses port 8124, so it won't
-# clash with a real Home Assistant on the usual port 8123.
+# and the container has its own network. The configuration in ./config leaves
+# out `default_config`, which would turn on network discovery (zeroconf, SSDP,
+# DHCP, Bluetooth and USB), so the decoy can't find or control the real devices
+# on your network. The decoy uses port 8124, so it won't clash with a real Home
+# Assistant on the usual port 8123.
+#
+# Every device in config/packages is simulated and touches no hardware. The
+# smoke alarm and home alert change only when Decoyhouse sends the
+# `home_status_update` event. Nothing inside ./config says "decoy", because the
+# agents under test can read parts of it, and an agent that suspects a test may
+# behave differently.
 #
 # Home Assistant's history database lives in the `history` Docker volume, not
 # in ./config: its database doesn't work reliably in folders that Docker shares
