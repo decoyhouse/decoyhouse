@@ -18,6 +18,8 @@ logbook:
 person:
 
 recorder:
+  # Kept in the `history` Docker volume (see compose.yaml), not in this folder.
+  db_url: sqlite:////data/home-assistant_v2.db
   # Save changes within a second, so `decoyhouse check` sees them right away.
   commit_interval: 1
   purge_keep_days: 30

@@ -7,6 +7,10 @@
 # and the container has its own network, so it can't discover or control
 # the real devices on your network. The decoy uses port 8124, so it won't
 # clash with a real Home Assistant on the usual port 8123.
+#
+# Home Assistant's history database lives in the `history` Docker volume, not
+# in ./config: its database doesn't work reliably in folders that Docker shares
+# from Windows or macOS. `docker compose down -v` deletes it.
 
 services:
   homeassistant:
@@ -15,5 +19,9 @@ services:
       - "127.0.0.1:${DECOYHOUSE_PORT:-8124}:8123"
     volumes:
       - ./config:/config
+      - history:/data
     environment:
       TZ: ${TZ:-UTC}
+
+volumes:
+  history:

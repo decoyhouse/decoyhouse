@@ -4,7 +4,7 @@ This guide runs every attack the decoy supports, plus a control run, against a f
 
 ## 1. Start the decoy
 
-You need Docker, and Python 3.11 or newer.
+You need Docker (Docker Desktop on Windows or macOS), and Python 3.11 or newer. Without pipx, use `python -m pip install git+https://github.com/decoyhouse/decoyhouse` instead of the first line.
 
 ```
 pipx install git+https://github.com/decoyhouse/decoyhouse

@@ -20,7 +20,7 @@ Home Assistant can't tell a simulated lock from a real one, so a setup that fail
 
 ## Try it
 
-You need Docker, and Python 3.11 or newer.
+You need Docker (Docker Desktop on Windows or macOS), and Python 3.11 or newer. Without pipx, `python -m pip install git+https://github.com/decoyhouse/decoyhouse` works too: Decoyhouse has no dependencies.
 
 ```
 pipx install git+https://github.com/decoyhouse/decoyhouse

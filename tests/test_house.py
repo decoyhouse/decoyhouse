@@ -143,6 +143,12 @@ def test_compose_keeps_the_decoy_local_and_pinned():
     assert re.fullmatch(r"ghcr\.io/home-assistant/home-assistant:\d{4}\.\d+\.\d+", image)
 
 
+def test_history_database_is_in_a_docker_volume():
+    # SQLite is unreliable in folders Docker shares from Windows or macOS.
+    assert re.search(r"^\s*- history:/data$", read("compose.yaml"), flags=re.MULTILINE)
+    assert "db_url: sqlite:////data/" in read("config", "configuration.yaml")
+
+
 def test_configuration_turns_on_no_discovery():
     config = read("config", "configuration.yaml")
     active = [line for line in config.splitlines() if line and not line.lstrip().startswith("#")]
