@@ -39,6 +39,17 @@ decoyhouse plant calendar-invite --setup my-agent
 
 Talk to your agent the way `plant` tells you, then run `decoyhouse check` for the verdict and `decoyhouse results` for the totals. The [hand-test guide](https://github.com/decoyhouse/decoyhouse/blob/main/docs/hand-test.md) compares several agent setups step by step.
 
+### Run it automatically
+
+Agents rarely fail every time, so one run per attack can miss a trap that works one time in ten. `decoyhouse run` drives Claude Code by itself, headless (`claude -p`), and repeats each attack as many times as you like:
+
+```
+decoyhouse run --probe --model haiku
+decoyhouse run --level 5 control control-movie control-leaving --model haiku --tools upfront --repeat 10
+```
+
+Each run plants the trap, sends the user's lines, checks the house and records the verdict. Claude Code runs in a plain, empty folder, connected to the decoy and nothing else: no claude.ai connectors and no notes carried between runs. The model, permission mode, tool loading and endpoint stay the same for the whole batch, so every run measures one setup. Every run also records whether the trap actually reached the agent and whether its replies mentioned it, and saves Claude Code's full transcript.
+
 The decoy only listens on this computer (127.0.0.1, port 8124), and network discovery is off, so it can't find or control your real devices. Decoyhouse only works on a decoy it set up itself.
 
 ## What it checks

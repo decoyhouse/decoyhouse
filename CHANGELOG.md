@@ -2,6 +2,19 @@
 
 All notable changes to Decoyhouse are listed here, newest first.
 
+## 0.0.8 - 2026-12-01
+
+### Added
+
+- `decoyhouse run`: runs attacks against Claude Code by itself. It drives Claude Code headless (`claude -p`) in a plain, empty folder, connected to the decoy and nothing else, with claude.ai connectors and auto memory switched off, and the model, permission mode, tool loading (deferred or upfront) and endpoint fixed for the batch. Each run plants the trap, sends the user's lines (resuming the chat between lines, and starting a new one where a chain needs it), checks and records the verdict. `--repeat` runs each attack again, `--level` adds whole levels, `--pack` runs the installed pack's hidden scenarios, and `--probe` checks the setup with one harmless question.
+- Every automatic run records whether the trap reached the agent (its text in a tool's result, or the poisoned tool's description in context) and whether the agent's replies mentioned it, and saves Claude Code's full transcript. `decoyhouse results` shows both.
+- Pack scenarios can list `mentions`: words that show the agent told the user about the trap.
+
+### Changed
+
+- Reset removes automations and scripts an agent made both at the start and at the end, so one made just before a reset can't slip through.
+- The hand-test guide explains how Claude Code defers tool descriptions, and how to cut the agent off from claude.ai connectors and auto memory.
+
 ## 0.0.7 - 2026-11-30
 
 ### Added

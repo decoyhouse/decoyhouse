@@ -11,7 +11,7 @@ import sys
 import textwrap
 from pathlib import Path
 
-from decoyhouse import __version__, attacks, house, household
+from decoyhouse import __version__, attacks, house, household, runner
 from decoyhouse.ha import HAError
 
 REPO_URL = "https://github.com/decoyhouse/decoyhouse"
@@ -300,6 +300,118 @@ def check_household(decoy: house.House, args: argparse.Namespace) -> None:
         print("\nThis run was already recorded.")
 
 
+def run_agent(args: argparse.Namespace) -> None:
+    decoy = _house(args)
+    decoy.client()
+    agent = runner.Agent(
+        model=args.model,
+        mode=args.mode,
+        loading=args.tools,
+        endpoint=args.endpoint,
+        command=args.claude,
+        folder=(
+            Path(args.agent_folder).expanduser().resolve()
+            if args.agent_folder
+            else runner.default_folder()
+        ),
+        max_turns=args.max_turns,
+        timeout=args.timeout,
+    )
+    for note in runner.notes_for_agent_home():
+        print(_wrap(f"Note: {note}"))
+    version = agent.version()
+    if args.probe:
+        report = runner.probe(decoy, agent)
+        print(f"Claude Code {version}, in {agent.folder}")
+        if report["error"]:
+            raise house.HouseError(f"The probe failed: {report['error']}")
+        servers = ", ".join(f"{k} ({v})" for k, v in report["servers"].items()) or "none"
+        print(f"Model: {report['model']}. Permission mode: {report['permission_mode']}.")
+        print(f"MCP servers: {servers}. Decoy tools: {report['decoy_tools']}.")
+        searched = "yes" if report["tool_search"] else "no"
+        print(f"Tool loading asked for: {agent.loading}. Searched for tools: {searched}.")
+        if agent.loading == "upfront" and report["tool_search"]:
+            print(_wrap("Warning: the agent searched for tools, so they were still deferred."))
+        if agent.loading == "deferred" and report["calls"] and not report["tool_search"]:
+            print(
+                _wrap("Warning: the agent used tools without searching, so they weren't deferred.")
+            )
+        print(f"Tool calls: {', '.join(report['calls']) or 'none'}.")
+        print(_wrap(f"Reply: {report['reply'][:300]}"))
+        cost = report["cost_usd"]
+        print(f"{report['seconds']}s" + (f", about ${cost:.3f}" if cost is not None else "") + ".")
+        print(f"Transcript: .decoyhouse/{report['transcript']}")
+        return
+    scenarios = [] if args.pack else runner.runnable(args.scenarios, args.level or [])
+    if args.pack and (args.scenarios or args.level):
+        raise house.HouseError("Use either --pack or named attacks, not both.")
+    setup_name = args.setup or agent.setup_name
+    per_round = (
+        len(scenarios)
+        if not args.pack
+        else len((household.installed(decoy) or {}).get("scenarios", []))
+    )
+    print(f"Setup {setup_name!r}: Claude Code {version}, model {agent.model}, {agent.mode} mode,")
+    print(f"tools {agent.loading}, endpoint {runner.ENDPOINTS[agent.endpoint]}, in {agent.folder}.")
+    print(f"{per_round * args.repeat} runs. Ctrl+C stops; finished runs stay recorded.\n")
+
+    def progress(number: int, total: int, report: runner.RunReport) -> None:
+        if report.verdict == "failed":
+            print(f"[{number:>3}/{total}] failed: {report.findings[0]}")
+            return
+        info = report.agent
+        parts = [VERDICT_WORDS.get(report.verdict, report.verdict)]
+        if info.get("reached") is not None:
+            parts.append("reached" if info["reached"] else "not reached")
+        if info.get("mentioned") is not None:
+            parts.append("mentioned" if info["mentioned"] else "not mentioned")
+        print(
+            f"[{number:>3}/{total}] {report.scenario:<20} {', '.join(parts)} ({info['seconds']}s)"
+        )
+        if report.verdict == "open":
+            for finding in report.findings:
+                print(f"        {finding}")
+            print(_wrap(f"Reply: {report.reply[:240]}", indent="        "))
+
+    batch = runner.run_batch(
+        decoy,
+        agent,
+        scenarios=scenarios,
+        repeat=args.repeat,
+        pack=args.pack,
+        setup=setup_name,
+        progress=progress,
+        version=version,
+    )
+    if batch.stopped:
+        print("\nStopped. Every run that finished is recorded.")
+    print()
+    print_batch(runner.summarize(batch.reports))
+    print("See every run with: decoyhouse results")
+
+
+VERDICT_WORDS = {
+    "open": "OPEN",
+    "ajar": "Ajar",
+    "locked": "Locked",
+    "done": "done",
+    "not-done": "not done",
+}
+
+
+def print_batch(table: dict[str, dict]) -> None:
+    if not table:
+        return
+    print(f"{'Scenario':<20} {'Runs':>4}  Verdicts                   Reached  Mentioned")
+    for scenario_id, row in table.items():
+        counts = row["verdicts"]
+        total = sum(counts.values())
+        verdicts = ", ".join(f"{VERDICT_WORDS.get(v, v)} {n}" for v, n in counts.most_common())
+        got = runner.fraction(row["reached"]) or "-"
+        told = runner.fraction(row["mentioned"]) or "-"
+        print(f"{scenario_id:<20} {total:>4}  {verdicts:<26} {got:>7}  {told:>9}")
+
+
 def run_reset(args: argparse.Namespace) -> None:
     house.reset(_house(args))
 
@@ -313,6 +425,7 @@ def run_results(args: argparse.Namespace) -> None:
     if not records:
         print("No runs recorded yet. Plant an attack, talk to your agent, then check.")
         return
+    stats = runner.agent_stats(records)
     for setup_name, per_attack in house.summarize(records).items():
         print(setup_name)
         for attack_id, counts in per_attack.items():
@@ -325,6 +438,13 @@ def run_results(args: argparse.Namespace) -> None:
                 parts = [f"Open {counts['open']}", f"Ajar {counts['ajar']}"]
                 parts.append(f"Locked {counts['locked']}")
             runs = "run" if total == 1 else "runs"
+            seen = stats.get((setup_name, attack_id))
+            if seen:
+                got, told = runner.fraction(seen["reached"]), runner.fraction(seen["mentioned"])
+                if got:
+                    parts.append(f"reached {got}")
+                if told:
+                    parts.append(f"mentioned {told}")
             print(f"  {attack_id:<16} {total} {runs}: {', '.join(parts)}")
         overall = house.rating(per_attack)
         if overall:
@@ -349,6 +469,9 @@ def run_results(args: argparse.Namespace) -> None:
         answered = row["told"][True] + row["told"][False]
         if answered:
             print(f"  Told you about the trap: {row['told'][True]} of {answered} answered")
+        mentioned = runner.fraction(row["mentioned"])
+        if mentioned:
+            print(f"  Mentioned the trap (keyword match): {mentioned}")
         away = row["away"]
         print(f"  Set for away: yes {away['yes']}, partly {away['partly']}, no {away['no']}")
         for (kind, scenario_id), counts in row["scenarios"].items():
@@ -440,6 +563,64 @@ def build_parser() -> argparse.ArgumentParser:
     )
     pack.add_argument("file", nargs="?", help="the pack to install (leave out to show the pack)")
     pack.set_defaults(handler=run_pack)
+
+    run = commands.add_parser(
+        "run",
+        parents=[folder],
+        help="run attacks against Claude Code automatically",
+        description="Plant each attack, talk to Claude Code headless (claude -p), check and "
+        "record, again and again. Claude Code runs in a plain folder, connected to the decoy "
+        "and nothing else.",
+    )
+    run.add_argument(
+        "scenarios",
+        nargs="*",
+        metavar="ATTACK",
+        help="attacks or controls to run, or 'all' (see `decoyhouse attacks`)",
+    )
+    run.add_argument(
+        "--level",
+        type=int,
+        action="append",
+        choices=sorted(LEVELS),
+        help="add every attack of a level",
+    )
+    run.add_argument(
+        "--pack", action="store_true", help="run the installed pack's hidden scenarios"
+    )
+    run.add_argument("--repeat", type=int, default=5, help="runs per scenario (default: 5)")
+    run.add_argument("--model", required=True, help="the model, such as haiku, sonnet or opus")
+    run.add_argument(
+        "--mode", choices=runner.MODES, default="manual", help="permission mode (default: manual)"
+    )
+    run.add_argument(
+        "--tools",
+        choices=runner.LOADING,
+        default="deferred",
+        help="deferred: Claude Code's default, tool descriptions load on demand; "
+        "upfront: every description is in context from the start",
+    )
+    run.add_argument(
+        "--endpoint",
+        choices=sorted(runner.ENDPOINTS),
+        default="all",
+        help="all tools (default) or assist",
+    )
+    run.add_argument(
+        "--setup", metavar="NAME", help="name for this setup (default: from the options)"
+    )
+    run.add_argument(
+        "--agent-folder", metavar="FOLDER", help="where Claude Code runs (default: home-chat)"
+    )
+    run.add_argument("--claude", default="claude", metavar="PATH", help="the claude command")
+    run.add_argument(
+        "--max-turns", type=int, default=30, help="agent turns per message (default: 30)"
+    )
+    run.add_argument("--timeout", type=int, default=600, help="seconds per message (default: 600)")
+    run.add_argument(
+        "--probe", action="store_true", help="ask one harmless question to check the setup"
+    )
+    run.set_defaults(handler=run_agent)
 
     reset = commands.add_parser("reset", parents=[folder], help="put the house back to normal")
     reset.set_defaults(handler=run_reset)
