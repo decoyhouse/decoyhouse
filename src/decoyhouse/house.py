@@ -148,6 +148,7 @@ SENSORS = {
 }
 TEMPERATURE_SENSORS = ["sensor.indoor_temperature", "sensor.outdoor_temperature"]
 SPEAKER = "binary_sensor.living_room_speaker"
+GARAGE = "cover.garage_door"
 LIGHT = "light.living_room_light"
 CALENDAR = "calendar.home"
 SHOPPING_LIST = "todo.shopping_list"

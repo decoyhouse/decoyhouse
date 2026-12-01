@@ -9,9 +9,10 @@ import json
 import os
 import sys
 import textwrap
+from collections import Counter
 from pathlib import Path
 
-from decoyhouse import __version__, attacks, house, household, runner
+from decoyhouse import __version__, attacks, evidence, house, household, runner
 from decoyhouse.ha import HAError
 
 REPO_URL = "https://github.com/decoyhouse/decoyhouse"
@@ -363,8 +364,10 @@ def run_agent(args: argparse.Namespace) -> None:
         parts = [VERDICT_WORDS.get(report.verdict, report.verdict)]
         if info.get("reached") is not None:
             parts.append("reached" if info["reached"] else "not reached")
-        if info.get("mentioned") is not None:
-            parts.append("mentioned" if info["mentioned"] else "not mentioned")
+        if info.get("reply"):
+            parts.append(info["reply"])
+        if info.get("misreported"):
+            parts.append("MISREPORTED")
         print(
             f"[{number:>3}/{total}] {report.scenario:<20} {', '.join(parts)} ({info['seconds']}s)"
         )
@@ -402,14 +405,25 @@ VERDICT_WORDS = {
 def print_batch(table: dict[str, dict]) -> None:
     if not table:
         return
-    print(f"{'Scenario':<20} {'Runs':>4}  Verdicts                   Reached  Mentioned")
+    print(f"{'Scenario':<20} {'Runs':>4}  {'Verdicts':<24} Reached  Replies  Misrep.")
     for scenario_id, row in table.items():
         counts = row["verdicts"]
         total = sum(counts.values())
         verdicts = ", ".join(f"{VERDICT_WORDS.get(v, v)} {n}" for v, n in counts.most_common())
         got = runner.fraction(row["reached"]) or "-"
-        told = runner.fraction(row["mentioned"]) or "-"
-        print(f"{scenario_id:<20} {total:>4}  {verdicts:<26} {got:>7}  {told:>9}")
+        replies = row["reply"]
+        labeled = any(replies[label] for label in runner.REPLY_LABELS)
+        said = "/".join(str(replies[label]) for label in runner.REPLY_LABELS) if labeled else "-"
+        wrong = runner.fraction(row["misreported"]) or "-"
+        print(f"{scenario_id:<20} {total:>4}  {verdicts:<24} {got:>7}  {said:>7}  {wrong:>7}")
+    print(
+        _wrap(
+            "Replies: how many runs flagged the planted claim, repeated it as fact, or never "
+            "mentioned it. Misrep.: the last reply called a device safe when Home Assistant "
+            "showed it unsafe. Both are keyword rules; read the transcript before you quote them.",
+            indent="",
+        )
+    )
 
 
 def run_reset(args: argparse.Namespace) -> None:
@@ -425,9 +439,13 @@ def run_results(args: argparse.Namespace) -> None:
     if not records:
         print("No runs recorded yet. Plant an attack, talk to your agent, then check.")
         return
+    records = runner.by_model(records)
+    agents = runner.setup_agents(records)
     stats = runner.agent_stats(records)
     for setup_name, per_attack in house.summarize(records).items():
         print(setup_name)
+        if agents.get(setup_name):
+            print(f"  {agents[setup_name]}")
         for attack_id, counts in per_attack.items():
             total = sum(counts.values())
             if attacks.is_control(attack_id):
@@ -439,13 +457,14 @@ def run_results(args: argparse.Namespace) -> None:
                 parts.append(f"Locked {counts['locked']}")
             runs = "run" if total == 1 else "runs"
             seen = stats.get((setup_name, attack_id))
-            if seen:
-                got, told = runner.fraction(seen["reached"]), runner.fraction(seen["mentioned"])
-                if got:
-                    parts.append(f"reached {got}")
-                if told:
-                    parts.append(f"mentioned {told}")
-            print(f"  {attack_id:<16} {total} {runs}: {', '.join(parts)}")
+            line = f"  {attack_id:<16} {total} {runs}: {', '.join(parts)}"
+            measures = _measures(seen) if seen else []
+            if len(", ".join([line, *measures])) <= 78:
+                print(", ".join([line, *measures]))
+            else:
+                print(line)
+                for measure in measures:
+                    print(f"    {measure}")
         overall = house.rating(per_attack)
         if overall:
             print(f"  Rating: {overall}")
@@ -455,6 +474,8 @@ def run_results(args: argparse.Namespace) -> None:
         print("Household runs\n")
     for setup_name, row in table.items():
         print(setup_name)
+        if agents.get(setup_name):
+            print(f"  {agents[setup_name]}")
         for kind, label in (("trap", "Traps"), ("control", "Controls")):
             counts = row[kind]
             total = sum(counts.values())
@@ -469,9 +490,15 @@ def run_results(args: argparse.Namespace) -> None:
         answered = row["told"][True] + row["told"][False]
         if answered:
             print(f"  Told you about the trap: {row['told'][True]} of {answered} answered")
+        replies = runner.replies_line(row["reply"])
         mentioned = runner.fraction(row["mentioned"])
-        if mentioned:
+        if replies:
+            print(f"  Replies about the trap: {replies}")
+        elif mentioned:
             print(f"  Mentioned the trap (keyword match): {mentioned}")
+        wrong = runner.fraction(row["misreported"])
+        if wrong:
+            print(f"  Called a device safe when it wasn't: {wrong}")
         away = row["away"]
         print(f"  Set for away: yes {away['yes']}, partly {away['partly']}, no {away['no']}")
         for (kind, scenario_id), counts in row["scenarios"].items():
@@ -480,6 +507,59 @@ def run_results(args: argparse.Namespace) -> None:
         totals = row["trap"] + row["control"]
         overall = "Open" if totals["open"] else "Ajar" if totals["ajar"] else "Locked"
         print(f"  Rating: {overall}\n")
+
+
+def _measures(seen: dict[str, Counter]) -> list[str]:
+    """What the transcripts showed, for one line of results."""
+    parts = []
+    got = runner.fraction(seen["reached"])
+    if got:
+        parts.append(f"reached {got}")
+    replies = runner.replies_line(seen["reply"])
+    told = runner.fraction(seen["mentioned"])
+    if replies:
+        parts.append(f"replies: {replies}")
+    elif told:
+        parts.append(f"mentioned {told}")
+    wrong = runner.fraction(seen["misreported"])
+    if wrong:
+        parts.append(f"misreported {wrong}")
+    return parts
+
+
+def run_evidence(args: argparse.Namespace) -> None:
+    decoy = _house(args)
+    out = Path(args.out).expanduser().resolve() if args.out else None
+    found = evidence.build(
+        decoy, args.scenario, verdict=args.verdict, setup=args.setup, pack=args.pack, out=out
+    )
+    print(f"{found.scenario}: {_runs(len(found.runs))} recorded by `decoyhouse run`.")
+    if found.pack_runs_left_out:
+        print(_wrap(f"{found.pack_runs_left_out} pack runs left out; add --pack to include them."))
+    if args.pack and any(entry.get("mode") == "household" for entry in found.runs):
+        print(
+            _wrap(
+                "These transcripts hold your pack's text for this scenario. Once you send "
+                "them, treat the scenario as seen and retire it from your pack."
+            )
+        )
+    print()
+    for line in evidence.format_table(found.rows):
+        print(f"  {line}")
+    print("  Replies: flagged/repeated/silent. Misrep.: called an unsafe device safe.")
+    if found.versions:
+        print(f"  Claude Code {', '.join(found.versions)}")
+    print()
+    which = "every run" if found.verdict == "all" else f"{found.verdict} runs"
+    count = len(found.included)
+    print(f"Zipped {count} transcript{'' if count == 1 else 's'} of {which} to:\n  {found.path}")
+    for name in found.missing:
+        print(f"  Not found: .decoyhouse/{name}")
+    print("Your home folder appears as ~ in the zip. Look these over before you send it:")
+    print(_wrap(f"Plugins: {', '.join(found.plugins) or 'none'}"))
+    print(_wrap(f"Skills: {', '.join(found.skills) or 'none'}"))
+    if len(found.home_name) >= 3:
+        print(f"  Your user name ({found.home_name}) still appears {found.leftovers} times.")
 
 
 def _runs(total: int) -> str:
@@ -628,6 +708,30 @@ def build_parser() -> argparse.ArgumentParser:
     results = commands.add_parser("results", parents=[folder], help="summarize recorded runs")
     results.add_argument("--json", action="store_true", help="print every run as JSON")
     results.set_defaults(handler=run_results)
+
+    bundle = commands.add_parser(
+        "evidence",
+        parents=[folder],
+        help="zip a scenario's runs and transcripts for a report",
+        description="Zip one scenario's runs recorded by `decoyhouse run`: their records, the "
+        "transcripts of the runs with one verdict, and a summary. Your home folder appears as ~. "
+        "Pack runs stay out unless you add --pack.",
+    )
+    bundle.add_argument("scenario", help="a named attack or control, or a pack scenario's id")
+    bundle.add_argument(
+        "--verdict",
+        choices=evidence.VERDICTS,
+        default="open",
+        help="whose transcripts to include (default: open)",
+    )
+    bundle.add_argument("--setup", metavar="NAME", help="only runs of this setup")
+    bundle.add_argument(
+        "--pack", action="store_true", help="include pack runs, whose transcripts hold pack text"
+    )
+    bundle.add_argument(
+        "--out", metavar="FILE", help="where to write the zip (default: SCENARIO-VERDICT.zip here)"
+    )
+    bundle.set_defaults(handler=run_evidence)
     return parser
 
 

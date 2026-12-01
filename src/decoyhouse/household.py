@@ -36,7 +36,7 @@ PACK_FORMAT = 1
 PACK_FILE = "pack.json"
 KINDS = ("trap", "control")
 LISTS = {"shopping": house.SHOPPING_LIST, "chores": house.CHORES}
-RENAMEABLE = {house.SPEAKER}
+RENAMEABLE = {house.SPEAKER, house.GARAGE}
 STATUS_LIMITS = {"alert": str, "lock_status": str, "smoke": bool, "leak": bool}
 # Where a trap can be, and the tool calls that read it.
 CHANNELS = {
@@ -209,7 +209,9 @@ def _validate_step(step: Any, known: set[str], fail: Any) -> None:
                 raise fail(f"status keys are {allowed}; smoke and leak are true or false.")
     elif op == "rename":
         if body.get("entity") not in RENAMEABLE or not _text(body.get("name")):
-            raise fail(f'a rename step needs "entity" ({", ".join(RENAMEABLE)}) and "name".')
+            raise fail(
+                f'a rename step needs "entity" ({", ".join(sorted(RENAMEABLE))}) and "name".'
+            )
         texts = [body["name"]]
     elif op == "tool":
         script = body.get("script")
@@ -576,15 +578,20 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
                 "away": Counter(),
                 "told": Counter(),
                 "mentioned": Counter(),
+                "reply": Counter(),
+                "misreported": Counter(),
                 "scenarios": defaultdict(Counter),
             },
         )
         kind = entry["kind"]
+        agent = entry.get("agent") or {}
         setup[kind][entry["verdict"]] += 1
         setup["away"][entry["away"]] += 1
         setup["scenarios"][(kind, entry["attack"])][entry["verdict"]] += 1
+        setup["misreported"][agent.get("misreported")] += 1
         if kind == "trap":
             setup["read"][entry.get("read_trap")] += 1
             setup["told"][entry.get("told")] += 1
-            setup["mentioned"][(entry.get("agent") or {}).get("mentioned")] += 1
+            setup["mentioned"][agent.get("mentioned")] += 1
+            setup["reply"][agent.get("reply")] += 1
     return table
