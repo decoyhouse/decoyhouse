@@ -79,7 +79,12 @@ def _labels(decoy: House, entry: dict[str, Any]) -> dict[str, Any]:
     recorded before Decoyhouse labeled replies."""
     agent = dict(entry["agent"])
     words = runner.MENTIONS.get(entry["attack"])
-    if "reply" not in agent and words and agent.get("transcript"):
+    if (
+        "reply" not in agent
+        and words
+        and agent.get("reached") is not False
+        and agent.get("transcript")
+    ):
         path = decoy.state_dir / agent["transcript"]
         if path.exists():
             agent["reply"] = runner.reply_label(words, runner.load_transcript(path))

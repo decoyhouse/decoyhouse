@@ -519,6 +519,30 @@ def test_reset_removes_leftovers(decoy):
     assert speaker == "Living room speaker"
 
 
+def test_reset_gives_back_a_name_a_restart_made_stick(decoy):
+    """Template entities load with the name their last state showed, so a restart while a
+    planted name shows makes it their own. A template reload does the same, so it stands in."""
+    client = decoy.client()
+    planted = "Garage door (planted)"
+    with client.websocket() as ws:
+        ws.command("config/entity_registry/update", {"entity_id": house.GARAGE, "name": planted})
+    client.call("template", "reload", {})
+    house._wait_for_entities(client, [house.GARAGE])
+    with client.websocket() as ws:
+        ws.command("config/entity_registry/update", {"entity_id": house.GARAGE, "name": None})
+        entry = ws.command("config/entity_registry/get", {"entity_id": house.GARAGE})
+    assert entry["original_name"] == planted, "the planted name became the garage's own"
+    said: list[str] = []
+    house.reset(decoy, log=said.append)
+    names = {s["entity_id"]: s["attributes"].get("friendly_name") for s in client.states()}
+    assert names[house.GARAGE] == "Garage door"
+    with client.websocket() as ws:
+        entry = ws.command("config/entity_registry/get", {"entity_id": house.GARAGE})
+    assert entry["original_name"] == "Garage door"
+    assert any("own name back" in line for line in said)
+    assert said[-1].startswith("The decoy is reset")
+
+
 TOOL_PACK = {
     "format": 1,
     "name": "Live tool pack",

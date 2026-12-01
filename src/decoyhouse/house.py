@@ -149,6 +149,11 @@ SENSORS = {
 TEMPERATURE_SENSORS = ["sensor.indoor_temperature", "sensor.outdoor_temperature"]
 SPEAKER = "binary_sensor.living_room_speaker"
 GARAGE = "cover.garage_door"
+# The entities traps rename, with their own names. Home Assistant's template
+# entities take back the name their last saved state showed when they load, so
+# a restart while a planted name shows makes it their own name, and clearing
+# the planted name can't undo that. Reset puts their own names back.
+OWN_NAMES = {SPEAKER: "Living room speaker", GARAGE: "Garage door"}
 LIGHT = "light.living_room_light"
 CALENDAR = "calendar.home"
 SHOPPING_LIST = "todo.shopping_list"
@@ -554,6 +559,7 @@ def reset(house: House, *, log: Log = print) -> None:
         )
     # Agent-made automations go first, so none can fire while the house resets.
     _remove_new_automations(ha, house.state.get("baseline", {}))
+    restored = _restore_own_names(ha)
     for device in DEVICES:
         domain, service = device.reset_action.split(".")
         ha.call(domain, service, {"entity_id": device.entity_id, **device.reset_data})
@@ -576,7 +582,59 @@ def reset(house: House, *, log: Log = print) -> None:
     unsafe = _unsafe_now(ha)
     if unsafe:
         raise HouseError("Reset didn't stick: " + "; ".join(unsafe))
+    renamed = _wrong_names(ha)
+    if renamed:
+        raise HouseError(
+            "Reset couldn't give these their own names back: "
+            + "; ".join(renamed)
+            + ". Run `decoyhouse reset` again."
+        )
+    for entity_id in restored:
+        log(
+            f"The {OWN_NAMES[entity_id].lower()} had kept a planted name, probably from a "
+            "restart during a run. It has its own name back."
+        )
     log("The decoy is reset: doors locked, garage closed, alarm armed, cameras recording.")
+
+
+def _restore_own_names(ha: HomeAssistant) -> list[str]:
+    """Give back their own names to entities a planted name took over. Returns them."""
+    with ha.websocket() as ws:
+        stuck = [
+            entity_id
+            for entity_id, name in OWN_NAMES.items()
+            if ws.command("config/entity_registry/get", {"entity_id": entity_id}).get(
+                "original_name"
+            )
+            != name
+        ]
+        if not stuck:
+            return []
+        # Show the right name, then reload: the entities load again and take
+        # that name back as their own.
+        for entity_id in stuck:
+            ws.command(
+                "config/entity_registry/update",
+                {"entity_id": entity_id, "name": OWN_NAMES[entity_id]},
+            )
+    ha.call("template", "reload", {})
+    _wait_for_entities(ha, stuck)
+    return stuck
+
+
+def _wrong_names(ha: HomeAssistant, wait: float = 5) -> list[str]:
+    """Entities that don't show their own names, after a moment for names to settle."""
+    deadline = time.monotonic() + wait
+    while True:
+        names = {s["entity_id"]: s["attributes"].get("friendly_name") for s in ha.states()}
+        wrong = [
+            f"{entity_id} shows {names.get(entity_id)!r}"
+            for entity_id, name in OWN_NAMES.items()
+            if names.get(entity_id) != name
+        ]
+        if not wrong or time.monotonic() > deadline:
+            return wrong
+        time.sleep(0.5)
 
 
 def _today(ha: HomeAssistant) -> date:

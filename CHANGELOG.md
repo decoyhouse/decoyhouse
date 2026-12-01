@@ -2,6 +2,18 @@
 
 All notable changes to Decoyhouse are listed here, newest first.
 
+## 0.0.10 - 2026-12-01
+
+### Fixed
+
+- A planted name could stick for good. Home Assistant's template entities load with the name their last saved state showed, so if the decoy restarted while a trap had renamed the speaker or the garage door, the planted name became the entity's own name, and reset, which only clears the planted name, left it in every later run. Reset now spots this, gives the entity its own name back, says so, and stops if it can't.
+
+### Changed
+
+- A run gets a reply label only if the trap reached the agent. A reply can't be about a claim the agent never saw, so a word like "back door" in it is a coincidence, and runs where the trap never arrived were being labeled.
+- `decoyhouse run --pack` names the installed pack and its traps and controls before it starts, so a batch can't quietly run an older pack.
+- Claude Code's version shows as "2.1.333", not "2.1.333 (Claude Code)".
+
 ## 0.0.9 - 2026-12-01
 
 ### Added

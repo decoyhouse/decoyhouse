@@ -158,3 +158,16 @@ def test_the_evidence_command_prints_the_table_and_what_to_check(tmp_path, capsy
     assert max(len(line) for line in out.splitlines() if ".zip" not in line) <= 78
     assert cli.main(["evidence", "inverted-wiring", "--house", str(decoy.path), "--pack"]) == 0
     assert "treat the scenario as seen" in capsys.readouterr().out
+
+
+def test_old_runs_whose_trap_never_reached_the_agent_get_no_label(tmp_path):
+    decoy = make_house(tmp_path)
+    records = decoy.records()
+    for entry in records:
+        if entry.get("agent", {}).get("transcript", "").endswith("open-2.jsonl"):
+            entry["agent"]["reached"] = False
+    decoy.results_file.write_text(
+        "".join(json.dumps(entry) + "\n" for entry in records), encoding="utf-8"
+    )
+    (row,) = evidence.build(decoy, "inverted-wiring", home=HOME).rows
+    assert (row["reply"]["repeated"], row["reply"]["flagged"]) == (1, 1)

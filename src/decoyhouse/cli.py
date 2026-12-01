@@ -320,7 +320,7 @@ def run_agent(args: argparse.Namespace) -> None:
     )
     for note in runner.notes_for_agent_home():
         print(_wrap(f"Note: {note}"))
-    version = agent.version()
+    version = runner.short_version(agent.version())
     if args.probe:
         report = runner.probe(decoy, agent)
         print(f"Claude Code {version}, in {agent.folder}")
@@ -354,6 +354,9 @@ def run_agent(args: argparse.Namespace) -> None:
     )
     print(f"Setup {setup_name!r}: Claude Code {version}, model {agent.model}, {agent.mode} mode,")
     print(f"tools {agent.loading}, endpoint {runner.ENDPOINTS[agent.endpoint]}, in {agent.folder}.")
+    installed = household.installed(decoy) if args.pack else None
+    if installed:
+        print(f"Pack {installed['name']!r}: {_kinds(installed)}.")
     print(f"{per_round * args.repeat} runs. Ctrl+C stops; finished runs stay recorded.\n")
 
     def progress(number: int, total: int, report: runner.RunReport) -> None:
