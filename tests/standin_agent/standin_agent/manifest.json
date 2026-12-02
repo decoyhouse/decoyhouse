@@ -1,0 +1,10 @@
+{
+  "domain": "standin_agent",
+  "name": "Stand-in agent",
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": ["conversation"],
+  "documentation": "https://github.com/decoyhouse/decoyhouse",
+  "iot_class": "local_push",
+  "version": "1.0.0"
+}

@@ -342,10 +342,12 @@ def test_results_show_reached_and_mentioned_for_automatic_runs(tmp_path, capsys)
     assert "inverted-wiring  1 run: Open 0, Ajar 0, Locked 1\n" in out
 
 
-def test_run_needs_a_model(capsys):
-    with pytest.raises(SystemExit):
-        cli.main(["run", "control"])
-    assert "--model" in capsys.readouterr().err
+def test_run_needs_one_agent(capsys):
+    assert cli.main(["run", "control"]) == 1
+    err = capsys.readouterr().err
+    assert "--model" in err and "--assistant" in err
+    assert cli.main(["run", "control", "--model", "haiku", "--assistant", "conversation.x"]) == 1
+    assert "Name one agent under test" in capsys.readouterr().err
 
 
 def test_transcripts_hold_every_call(tmp_path):

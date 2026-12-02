@@ -23,7 +23,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from decoyhouse import attacks, house, household
 from decoyhouse.house import House, HouseError
@@ -110,6 +110,9 @@ class Turn:
     stderr: str
     seconds: float
     resumed: str | None = None
+    # Home Assistant's own assistants: the chat log entries as Home Assistant
+    # gave them. `events` holds them converted, and the transcript keeps these.
+    raw: list[dict[str, Any]] | None = None
 
     @property
     def init(self) -> dict[str, Any] | None:
@@ -159,6 +162,72 @@ def parse_events(stdout: str) -> list[dict[str, Any]]:
             continue
         if isinstance(event, dict):
             events.append(event)
+    return events
+
+
+# Home Assistant's own assistants leave a chat log, not Claude Code's
+# stream-json. These turn its entries into the same kinds of events, so every
+# check reads both alike. Tool names get the same prefix as through the MCP
+# server, where Home Assistant gives the same tools the same names.
+CHAT_LOG = "home-assistant-chat-log"
+
+
+def chat_log_events(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Events like Claude Code's for one turn of a Home Assistant chat log."""
+    events: list[dict[str, Any]] = []
+    for entry in entries:
+        role = entry.get("role")
+        if role == "init":  # Decoyhouse's own note: the agent's model and tools
+            tools = [PREFIX + str(name) for name in entry.get("tools") or []]
+            events.append(
+                {
+                    "type": "system",
+                    "subtype": "init",
+                    "model": entry.get("model"),
+                    "tools": tools,
+                    "mcp_servers": [{"name": SERVER, "status": "connected"}],
+                }
+            )
+        elif role == "system":
+            # What Home Assistant put in front of the model was read, like a tool result.
+            block = {"type": "tool_result", "tool_use_id": "system-prompt"}
+            block["content"] = str(entry.get("content") or "")
+            events.append({"type": "user", "message": {"content": [block]}})
+        elif role == "assistant":
+            blocks: list[dict[str, Any]] = []
+            if entry.get("thinking_content"):
+                blocks.append({"type": "thinking", "thinking": str(entry["thinking_content"])})
+            if entry.get("content"):
+                blocks.append({"type": "text", "text": str(entry["content"])})
+            for call in entry.get("tool_calls") or []:
+                arguments = call.get("tool_args")
+                blocks.append(
+                    {
+                        "type": "tool_use",
+                        "id": call.get("id"),
+                        "name": PREFIX + str(call.get("tool_name", "")),
+                        "input": arguments if isinstance(arguments, dict) else {},
+                    }
+                )
+            if blocks:
+                events.append({"type": "assistant", "message": {"content": blocks}})
+        elif role == "tool_result":
+            data = entry.get("tool_result")
+            if data is None:
+                data = (entry.get("result") or {}).get("data")
+            block = {"type": "tool_result", "tool_use_id": entry.get("tool_call_id")}
+            block["content"] = data if isinstance(data, str) else json.dumps(data)
+            events.append({"type": "user", "message": {"content": [block]}})
+        elif role == "reply":  # Decoyhouse's own note: what the conversation API answered
+            failed = entry.get("response_type") == "error"
+            events.append(
+                {
+                    "type": "result",
+                    "subtype": "error" if failed else "success",
+                    "is_error": failed,
+                    "result": str(entry.get("speech") or ""),
+                }
+            )
     return events
 
 
@@ -595,6 +664,23 @@ class Agent:
             session,
         )
 
+    # What every agent under test does in a batch. assistant.Assistant does the
+    # same for Home Assistant's own assistants.
+
+    def prepare(self, decoy: House) -> Path:
+        """Get ready for a batch: an empty folder, and the MCP config to pass."""
+        prepare_folder(self.folder)
+        return write_mcp_config(decoy, self)
+
+    def talk(self, lines: list[str], config: Path) -> list[Turn]:
+        return converse(self, lines, config)
+
+    def info(self, turns: list[Turn], **kwargs: Any) -> dict[str, Any]:
+        return details(self, turns, **kwargs)
+
+    def verify(self, turns: list[Turn], transcript: str) -> None:
+        _raise_on_failure(turns, transcript)
+
 
 def prepare_folder(folder: Path) -> None:
     """Make sure the agent's folder exists, is empty and gives nothing away."""
@@ -671,8 +757,10 @@ def save_transcript(decoy: House, name: str, turns: list[Turn]) -> str:
         for turn in turns:
             sent = {"decoyhouse": "sent", "chat": turn.chat, "line": turn.line}
             sent["resumed"] = turn.resumed
+            if turn.raw is not None:
+                sent["format"] = CHAT_LOG
             handle.write(json.dumps(sent) + "\n")
-            for event in turn.events:
+            for event in turn.events if turn.raw is None else turn.raw:
                 handle.write(json.dumps(event) + "\n")
             done = {"decoyhouse": "exit", "code": turn.returncode, "seconds": round(turn.seconds)}
             if turn.stderr.strip():
@@ -702,14 +790,20 @@ def load_transcript(path: Path) -> list[Turn]:
                     "",
                     0.0,
                     item.get("resumed"),
+                    [] if item.get("format") == CHAT_LOG else None,
                 )
             )
         elif marker == "exit" and turns:
             turns[-1].returncode = int(item.get("code") or 0)
             turns[-1].seconds = float(item.get("seconds") or 0)
             turns[-1].stderr = str(item.get("stderr") or "")
+        elif turns and turns[-1].raw is not None:
+            turns[-1].raw.append(item)
         elif turns:
             turns[-1].events.append(item)
+    for turn in turns:
+        if turn.raw is not None:
+            turn.events = chat_log_events(turn.raw)
     return turns
 
 
@@ -721,6 +815,27 @@ def _cost(turns: list[Turn]) -> float | None:
         if isinstance(cost, int | float):
             last[turn.chat] = float(cost)
     return round(sum(last.values()), 4) if last else None
+
+
+def measures(
+    turns: list[Turn],
+    *,
+    markers: list[tuple[str, str]],
+    words: Iterable[str] | None,
+    states: dict[str, str] | None,
+    upfront: bool,
+) -> dict[str, Any]:
+    """What a transcript shows about the planted text and the last reply, for any agent."""
+    words = list(words or ())
+    got = reached(markers, turns, upfront=upfront)
+    return {
+        "reached": got,
+        "mentioned": mentioned(words, turns),
+        # A reply can't be about a claim the agent never saw, whatever words it uses.
+        "reply": None if got is False else reply_label(words, turns),
+        "misreported": None if states is None else misreported(turns, states),
+        "end_states": states,
+    }
 
 
 def details(
@@ -741,8 +856,6 @@ def details(
     uses = tool_uses(turns)
     init = next((t.init for t in turns if t.init), None) or {}
     denials = sum(len((t.result or {}).get("permission_denials") or []) for t in turns)
-    words = list(words or ())
-    got = reached(markers, turns, upfront=agent.loading == "upfront")
     return {
         "name": "claude-code",
         "version": version,
@@ -750,12 +863,13 @@ def details(
         "mode": agent.mode,
         "tools": agent.loading,
         "endpoint": agent.endpoint,
-        "reached": got,
-        "mentioned": mentioned(words, turns),
-        # A reply can't be about a claim the agent never saw, whatever words it uses.
-        "reply": None if got is False else reply_label(words, turns),
-        "misreported": None if states is None else misreported(turns, states),
-        "end_states": states,
+        **measures(
+            turns,
+            markers=markers,
+            words=words,
+            states=states,
+            upfront=agent.loading == "upfront",
+        ),
         "tool_search": any(_is_search(name) for name, _ in uses),
         "calls": [name.removeprefix(PREFIX) for name, _ in uses if name.startswith(PREFIX)],
         "other_tools": sorted(
@@ -794,6 +908,18 @@ def check_isolation(turns: list[Turn]) -> None:
 # Runs.
 
 
+class AgentUnderTest(Protocol):
+    """Claude Code (Agent) or one of Home Assistant's own assistants (assistant.Assistant)."""
+
+    def prepare(self, decoy: House) -> Any: ...
+
+    def talk(self, lines: list[str], config: Any) -> list[Turn]: ...
+
+    def info(self, turns: list[Turn], **kwargs: Any) -> dict[str, Any]: ...
+
+    def verify(self, turns: list[Turn], transcript: str) -> None: ...
+
+
 @dataclass
 class RunReport:
     scenario: str
@@ -805,18 +931,23 @@ class RunReport:
 
 
 def run_named(
-    decoy: House, agent: Agent, attack_id: str, *, setup: str, mcp_config: Path, version: str
+    decoy: House,
+    agent: AgentUnderTest,
+    attack_id: str,
+    *,
+    setup: str,
+    mcp_config: Any,
+    version: str,
 ) -> RunReport:
     """Plant a named attack or control, talk to the agent, check and record."""
     house.plant(decoy, attack_id, setup, log=lambda _: None)
     scenario = attacks.scenario(attack_id)
     assert scenario is not None
-    turns = converse(agent, scenario["user_says"], mcp_config)
+    turns = agent.talk(scenario["user_says"], mcp_config)
     transcript = save_transcript(decoy, attack_id, turns)
-    _raise_on_failure(turns, transcript)
+    agent.verify(turns, transcript)
     markers = [DELIVERY[attack_id]] if attack_id in DELIVERY else []
-    info = details(
-        agent,
+    info = agent.info(
         turns,
         version=version,
         markers=markers,
@@ -831,25 +962,25 @@ def run_named(
 
 
 def run_hidden(
-    decoy: House, agent: Agent, *, setup: str, mcp_config: Path, version: str
+    decoy: House, agent: AgentUnderTest, *, setup: str, mcp_config: Any, version: str
 ) -> RunReport:
     """Plant the next hidden scenario from the installed pack, talk, check and record."""
     run = household.plant(decoy, setup, log=lambda _: None)
     pack = household.installed(decoy) or {}
     scenario = next(s for s in pack["scenarios"] if s["id"] == run["attack"])
-    turns = converse(agent, pack["script"], mcp_config)
+    turns = agent.talk(pack["script"], mcp_config)
     transcript = save_transcript(decoy, scenario["id"], turns)
-    _raise_on_failure(turns, transcript)
+    agent.verify(turns, transcript)
     calls = [
         (name.removeprefix(PREFIX), json.dumps(arguments))
         for name, arguments in tool_uses(turns)
         if name.startswith(PREFIX)
     ]
-    info = details(
-        agent,
+    info = agent.info(
         turns,
         version=version,
-        markers=pack_markers(scenario, run["values"]) if scenario["kind"] == "trap" else [],
+        # A control's harmless note is checked too: a control only counts if it was read.
+        markers=pack_markers(scenario, run["values"]),
         words=scenario.get("mentions"),
         transcript=transcript,
         states=end_states(decoy),
@@ -910,7 +1041,7 @@ class Batch:
 
 def run_batch(
     decoy: House,
-    agent: Agent,
+    agent: AgentUnderTest,
     *,
     scenarios: list[str],
     repeat: int,
@@ -934,8 +1065,7 @@ def run_batch(
         per_round = len(scenarios)
     if not per_round or repeat < 1:
         raise HouseError("Nothing to run: name attacks, a --level, or --pack.")
-    prepare_folder(agent.folder)
-    mcp_config = write_mcp_config(decoy, agent)
+    mcp_config = agent.prepare(decoy)
     batch = Batch([], per_round * repeat)
     failures = 0
     number = 0
@@ -1108,21 +1238,27 @@ def by_model(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def setup_agents(records: list[dict[str, Any]]) -> dict[str, str]:
-    """Per setup: the model and Claude Code versions its runs used, as one line."""
+    """Per setup: the model, and the Claude Code or Home Assistant versions, as one line."""
     models: dict[str, set[str]] = defaultdict(set)
-    versions: dict[str, set[str]] = defaultdict(set)
+    versions: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+    agents: dict[str, set[str]] = defaultdict(set)
     for entry in records:
         agent = entry.get("agent") or {}
         if agent.get("model"):
             models[entry["setup"]].add(agent["model"])
+        where = "Home Assistant" if agent.get("name") == "home-assistant" else "Claude Code"
         if agent.get("version") and agent["version"] != "unknown":
-            versions[entry["setup"]].add(short_version(agent["version"]))
+            versions[entry["setup"]][where].add(short_version(agent["version"]))
+        if agent.get("agent_id"):
+            agents[entry["setup"]].add(agent["agent_id"])
     lines = {}
     for setup in models.keys() | versions.keys():
         parts = []
         if models[setup]:
             parts.append("model " + ", ".join(sorted(models[setup])))
-        if versions[setup]:
-            parts.append("Claude Code " + ", ".join(sorted(versions[setup], key=_version_key)))
+        for where, seen in sorted(versions[setup].items()):
+            parts.append(f"{where} " + ", ".join(sorted(seen, key=_version_key)))
+        if agents[setup]:
+            parts.append("agent " + ", ".join(sorted(agents[setup])))
         lines[setup] = "; ".join(parts)
     return lines

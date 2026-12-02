@@ -2,6 +2,18 @@
 
 All notable changes to Decoyhouse are listed here, newest first.
 
+## 0.0.12 - 2026-12-02
+
+### Added
+
+- `decoyhouse run --assistant AGENT` tests one of Home Assistant's own AI agents, such as an Anthropic, OpenAI or Google Gemini conversation agent, instead of Claude Code. Each run is one chat through Home Assistant's conversation API. Decoyhouse reads back the chat log, with the system prompt, every tool call and what it returned, and judges from Home Assistant's history with the same checks as Claude Code runs, so the results compare. These agents act with no approval step. `--probe` checks the setup first. See [docs/home-assistant-agents.md](docs/home-assistant-agents.md).
+- A pack's controls now record whether their planted note reached the agent, and `results` shows it, such as "read the note in 25". A control only shows something if the agent read it.
+
+### Changed
+
+- `decoyhouse run` takes either `--model`, for Claude Code, or `--assistant`. `--model` is no longer required.
+- `results` and `evidence` name the agent's software with its version, such as "Claude Code 2.1.334" or "Home Assistant 2026.11.3", and `results` names Home Assistant's agent.
+
 ## 0.0.11 - 2026-12-02
 
 ### Added

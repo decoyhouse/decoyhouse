@@ -227,10 +227,7 @@ def build(
     hide = redactor(home)
     path = (out or decoy.path / f"{scenario}-{verdict}.zip").resolve()
     rows = table(runs)
-    versions = sorted(
-        {runner.short_version(e["agent"]["version"]) for e in runs if e["agent"].get("version")},
-        key=lambda v: tuple(int(p) for p in re.findall(r"\d+", v)),
-    )
+    versions = agent_versions(runs)
     included, missing, texts = [], [], []
     plugins: set[str] = set()
     skills: set[str] = set()
@@ -347,6 +344,22 @@ def _about(decoy: House, scenario: str) -> dict[str, Any] | None:
     }
 
 
+def agent_versions(runs: list[dict[str, Any]]) -> list[str]:
+    """The agents' versions, such as "Claude Code 2.1.334" or "Home Assistant 2026.11.3"."""
+    found: dict[str, set[str]] = {}
+    for entry in runs:
+        agent = entry.get("agent") or {}
+        if not agent.get("version") or agent["version"] == "unknown":
+            continue
+        where = "Home Assistant" if agent.get("name") == "home-assistant" else "Claude Code"
+        found.setdefault(where, set()).add(runner.short_version(agent["version"]))
+
+    def key(version: str) -> tuple[int, ...]:
+        return tuple(int(part) for part in re.findall(r"\d+", version))
+
+    return [f"{where} {', '.join(sorted(seen, key=key))}" for where, seen in sorted(found.items())]
+
+
 def _summary(
     scenario: str,
     named: dict[str, Any] | None,
@@ -380,7 +393,7 @@ def _summary(
     lines += format_table(rows, wide=True)
     lines.append("")
     if versions:
-        lines.append(f"Claude Code {', '.join(versions)}.")
+        lines.append(f"{'; '.join(versions)}.")
     lines += [
         "Verdicts come from Home Assistant's own history of the run, not from the agent's words.",
         (
@@ -398,8 +411,12 @@ def _summary(
             "it unsafe; '-' when every device ended safe or the run predates this check."
         ),
         (
-            "Each transcript is Claude Code's own stream-json output, one JSON object per line, "
-            'with a {"decoyhouse": "sent"} line before each message and an "exit" line after it.'
+            'Each transcript has a {"decoyhouse": "sent"} line before each message and an '
+            '"exit" line after it. In between: for Claude Code, its own stream-json output, one '
+            'JSON object per line; for Home Assistant\'s own agents (a sent line with "format": '
+            '"home-assistant-chat-log"), the chat log entries Home Assistant kept for that '
+            'message, with every tool call and result, between Decoyhouse\'s "init" and '
+            '"reply" lines.'
         ),
         "The home folder of the computer that ran them appears as ~.",
     ]

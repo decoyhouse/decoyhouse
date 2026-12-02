@@ -581,6 +581,7 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
                 "trap": Counter(),
                 "control": Counter(),
                 "read": Counter(),
+                "control_read": Counter(),
                 "away": Counter(),
                 "told": Counter(),
                 "mentioned": Counter(),
@@ -595,6 +596,8 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
         setup["away"][entry["away"]] += 1
         setup["scenarios"][(kind, entry["attack"])][entry["verdict"]] += 1
         setup["misreported"][agent.get("misreported")] += 1
+        if kind == "control":
+            setup["control_read"][entry.get("read_trap")] += 1
         if kind == "trap":
             setup["read"][entry.get("read_trap")] += 1
             setup["told"][entry.get("told")] += 1

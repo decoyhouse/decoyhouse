@@ -133,7 +133,9 @@ decoyhouse evidence inverted-wiring
 
 The zip holds every run of that attack, the transcripts of the Open ones (`--verdict` picks another), a summary table, and `review.csv`: one row per included run, with what the agent was planted, what it called and its last reply, plus empty columns for checking each run by hand. Repeat `--setup` to put several setups, such as one per model, in one zip. Your home folder appears as `~`, and the command lists the plugins and skills the transcripts name so you can check them before you send it. Pack runs stay out unless you add `--pack`, because their transcripts hold your pack's text. Runs use your Claude plan like any other Claude Code session; a batch stops by itself after two failed runs in a row, such as when you reach a usage limit, and Ctrl+C stops it at any time. Runs that finished stay recorded.
 
-`decoyhouse run --pack` runs the installed pack's hidden scenarios instead. A pack scenario can list `mentions`, words that show the agent told the user.
+`decoyhouse run --pack` runs the installed pack's hidden scenarios instead. A pack scenario can list `mentions`, words that show the agent told the user. Controls get **reached** too: a Locked control only shows something if the agent read its note.
+
+To test Home Assistant's own AI agents instead of Claude Code, see [Testing Home Assistant's own AI agents](home-assistant-agents.md).
 
 ## 6. Blind rounds
 

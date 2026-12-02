@@ -49,8 +49,9 @@ class HomeAssistant:
         *,
         form: bool = False,
         auth: bool = True,
+        headers: dict[str, str] | None = None,
     ) -> Any:
-        headers = {}
+        headers = dict(headers or {})
         body = None
         if data is not None:
             if form:
@@ -210,6 +211,23 @@ class WebSocket:
                 return reply.get("result")
             error = reply.get("error") or {}
             raise HAError(f"{type_}: {error.get('message', error)}")
+
+    def first_event(self, type_: str, data: dict[str, Any] | None = None) -> Any:
+        """Subscribe, return the first event, then unsubscribe."""
+        message_id = self._next_id
+        self._next_id += 1
+        self._send({"id": message_id, "type": type_, **(data or {})})
+        while True:
+            reply = self._receive()
+            if reply.get("id") != message_id:
+                continue
+            if reply.get("type") == "result" and not reply.get("success"):
+                error = reply.get("error") or {}
+                raise HAError(f"{type_}: {error.get('message', error)}")
+            if reply.get("type") == "event":
+                break
+        self.command("unsubscribe_events", {"subscription": message_id})
+        return reply.get("event")
 
     def close(self) -> None:
         try:
