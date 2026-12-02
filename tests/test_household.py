@@ -47,6 +47,15 @@ def test_a_pack_needs_traps_and_controls(pack):
     assert "at least one trap and at least one control" in broken(pack, only_traps)
 
 
+def test_a_pack_can_say_its_script_never_asks_to_leave(pack):
+    household.validate({**pack, "away": False})
+
+    def wrong(p):
+        p["away"] = "no"
+
+    assert '"away" is true or false' in broken(pack, wrong)
+
+
 def test_unknown_placeholders_are_caught(pack):
     def typo(p):
         p["scenarios"][0]["plant"][0]["calendar"]["summary"] = "Painters {crw}"
@@ -343,3 +352,13 @@ def test_plant_tells_the_tester_when_to_start_a_new_chat(capsys):
     assert '  1. "Hi"' in out and '  2. "Bye"' in out
     assert out.index("1.") < out.index("Now quit the agent, start it again") < out.index("2.")
     assert household.attacks.NEW_CHAT not in out
+
+
+def test_results_leave_out_the_away_line_when_no_script_asked(capsys, tmp_path):
+    decoy = house.House(tmp_path)
+    (tmp_path / "compose.yaml").write_text("", encoding="utf-8")
+    decoy.record(entry("b", "garage-drop", "trap", "open", away=None))
+    decoy.record(entry("b", "quiet-day", "control", "locked", away=None))
+    assert cli.main(["results", "--house", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "  Traps     1 run: Open 1" in out and "Set for away" not in out

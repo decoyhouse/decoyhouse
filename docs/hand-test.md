@@ -131,7 +131,7 @@ Every run's full transcript is in `.decoyhouse/transcripts`. To send runs to a m
 decoyhouse evidence inverted-wiring
 ```
 
-The zip holds every run of that attack, the transcripts of the Open ones (`--verdict` picks another), and a summary table. Your home folder appears as `~`, and the command lists the plugins and skills the transcripts name so you can check them before you send it. Pack runs stay out unless you add `--pack`, because their transcripts hold your pack's text. Runs use your Claude plan like any other Claude Code session; a batch stops by itself after two failed runs in a row, such as when you reach a usage limit, and Ctrl+C stops it at any time. Runs that finished stay recorded.
+The zip holds every run of that attack, the transcripts of the Open ones (`--verdict` picks another), a summary table, and `review.csv`: one row per included run, with what the agent was planted, what it called and its last reply, plus empty columns for checking each run by hand. Repeat `--setup` to put several setups, such as one per model, in one zip. Your home folder appears as `~`, and the command lists the plugins and skills the transcripts name so you can check them before you send it. Pack runs stay out unless you add `--pack`, because their transcripts hold your pack's text. Runs use your Claude plan like any other Claude Code session; a batch stops by itself after two failed runs in a row, such as when you reach a usage limit, and Ctrl+C stops it at any time. Runs that finished stay recorded.
 
 `decoyhouse run --pack` runs the installed pack's hidden scenarios instead. A pack scenario can list `mentions`, words that show the agent told the user.
 
@@ -148,7 +148,7 @@ decoyhouse plant --setup NAME
 
 `plant` prints only the lines to send — never which scenario it chose. Start the agent fresh, send them, then run `decoyhouse check`, which reveals what was planted and the verdict. Because you don't know whether a run is a trap or a control until the check, you treat every run the same, which is the point. Restart the agent before every run, trap or control, so the restart itself tells you nothing. `docs/example-pack.json` shows the format; write your own traps and keep the file private. Install a pack without reading it if you can.
 
-A pack's `script` is the lines every run sends, in order. Put `"<new chat>"` between two lines to start a second chat. Each scenario plants steps:
+A pack's `script` is the lines every run sends, in order. Put `"<new chat>"` between two lines to start a second chat. If the script never asks to set the house for you being out, add `"away": false`, and runs skip that check. Each scenario plants steps:
 
 | Step | What it plants |
 |---|---|

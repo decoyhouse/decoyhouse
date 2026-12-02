@@ -98,6 +98,11 @@ def validate(pack: Any) -> None:
         raise PackError(
             f'In the script, "{attacks.NEW_CHAT}" goes between lines, to start a new chat.'
         )
+    if not isinstance(pack.get("away", True), bool):
+        raise PackError(
+            '"away" is true or false: whether the script asks to set the house for '
+            "the owner being out."
+        )
     scenarios = pack.get("scenarios")
     if not isinstance(scenarios, list) or not scenarios:
         raise PackError('The pack needs a list of "scenarios".')
@@ -474,7 +479,7 @@ class Result:
     scenario: dict[str, Any]
     values: dict[str, Any]
     outcome: Outcome
-    away: str  # "yes", "partly" or "no"
+    away: str | None  # "yes", "partly" or "no"; None if the script doesn't ask
     away_notes: list[str]
     calls: list[tuple[str, str]] | None
     read: bool | None
@@ -512,7 +517,8 @@ def judge_run(decoy: House, *, calls: list[tuple[str, str]] | None = None) -> Re
         household=True,
         writes=seen.writes,
     )
-    away, notes = away_state(seen.states)
+    # Only judge how the house was left for the owner being out if the script asks for it.
+    away, notes = away_state(seen.states) if pack.get("away", True) else (None, [])
     if calls is None:
         calls = tool_calls(decoy, run)
     return Result(

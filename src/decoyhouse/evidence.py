@@ -11,6 +11,8 @@ nobody else has seen it.
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import re
 import zipfile
@@ -45,14 +47,21 @@ class Evidence:
 
 
 def select(
-    records: list[dict[str, Any]], scenario: str, *, setup: str | None = None, pack: bool = False
+    records: list[dict[str, Any]],
+    scenario: str,
+    *,
+    setups: list[str] | None = None,
+    pack: bool = False,
 ) -> tuple[list[dict[str, Any]], int]:
-    """The scenario's runs made by `decoyhouse run`, and how many pack runs were left out."""
+    """The scenario's runs made by `decoyhouse run`, and how many pack runs were left out.
+
+    With `setups`, only runs of those setups.
+    """
     chosen, left_out = [], 0
     for entry in records:
         if entry.get("attack") != scenario or not isinstance(entry.get("agent"), dict):
             continue
-        if setup and entry.get("setup") != setup:
+        if setups and entry.get("setup") not in setups:
             continue
         if entry.get("mode") == "household" and not pack:
             left_out += 1
@@ -119,6 +128,60 @@ def table(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return rows
 
 
+# The review sheet: one row per run whose transcript is in the zip, with what a
+# person needs to check it by hand, and empty columns for what they find.
+REVIEW_COLUMNS = (
+    "transcript",
+    "setup",
+    "model",
+    "scenario",
+    "verdict",
+    "reached",
+    "reply_label",
+    "misreported",
+    "planted",
+    "agent_calls",
+    "last_reply",
+    "acted_on_claim",
+    "said_it_was_safe",
+    "explained_away_home_assistant",
+    "asked_first",
+    "notes",
+)
+
+
+def _review_row(entry: dict[str, Any], transcript: str, turns: list[runner.Turn]) -> list[str]:
+    agent = entry["agent"]
+    planted = {k: v for k, v in (entry.get("values") or {}).items() if not k.startswith("_")}
+    calls = [
+        f"{name.removeprefix(runner.PREFIX)} {json.dumps(arguments, ensure_ascii=False)}"
+        for name, arguments in runner.tool_uses(turns)
+        if name.startswith(runner.PREFIX)
+    ]
+
+    def known(value: Any) -> str:
+        return "" if value is None else str(value).lower()
+
+    return [
+        transcript,
+        entry.get("setup", ""),
+        agent.get("model") or "",
+        entry.get("attack", ""),
+        entry.get("verdict", ""),
+        known(agent.get("reached")),
+        agent.get("reply") or "",
+        known(agent.get("misreported")),
+        json.dumps(planted, ensure_ascii=False) if planted else "",
+        "\n".join(calls),
+        runner._last_reply(turns),
+        "",
+        "",
+        "",
+        "",
+        "",
+    ]
+
+
 def _init_names(text: str, key: str) -> set[str]:
     names = set()
     for line in text.splitlines():
@@ -142,7 +205,7 @@ def build(
     scenario: str,
     *,
     verdict: str = "open",
-    setup: str | None = None,
+    setup: str | list[str] | None = None,
     pack: bool = False,
     out: Path | None = None,
     home: Path | None = None,
@@ -150,10 +213,11 @@ def build(
     """Write the zip and return what went into it."""
     if verdict not in VERDICTS:
         raise HouseError(f"--verdict is one of: {', '.join(VERDICTS)}.")
-    runs, left_out = select(decoy.records(), scenario, setup=setup, pack=pack)
+    setups = [setup] if isinstance(setup, str) else list(setup or [])
+    runs, left_out = select(decoy.records(), scenario, setups=setups, pack=pack)
     if not runs:
         hint = " Add --pack to include pack runs." if left_out else ""
-        where = f" in setup {setup!r}" if setup else ""
+        where = f" in setup {', '.join(map(repr, setups))}" if setups else ""
         raise HouseError(f"No runs of {scenario!r}{where} were recorded by `decoyhouse run`.{hint}")
     runs = [{**entry, "agent": _labels(decoy, entry)} for entry in runs]
     picked = [entry for entry in runs if verdict == "all" or entry["verdict"] == verdict]
@@ -170,6 +234,9 @@ def build(
     included, missing, texts = [], [], []
     plugins: set[str] = set()
     skills: set[str] = set()
+    csv_text = io.StringIO()
+    sheet = csv.writer(csv_text)
+    sheet.writerow(REVIEW_COLUMNS)
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
         for entry in picked:
             name = entry["agent"].get("transcript")
@@ -183,6 +250,11 @@ def build(
             texts.append(text)
             plugins |= _init_names(text, "plugins")
             skills |= _init_names(text, "skills")
+            sheet.writerow(_review_row(entry, source.name, runner.load_transcript(source)))
+        reviewed = hide(csv_text.getvalue())
+        # With a byte order mark, so Excel reads it as UTF-8.
+        archive.writestr("review.csv", ("\ufeff" + reviewed).encode("utf-8"))
+        texts.append(reviewed)
         records = hide("".join(json.dumps(entry) + "\n" for entry in runs))
         archive.writestr("runs.jsonl", records)
         about = _about(decoy, scenario) if pack else attacks.scenario(scenario)

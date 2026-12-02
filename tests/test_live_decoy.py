@@ -831,6 +831,7 @@ DATA_PACK = {
     "format": 1,
     "name": "Live data pack",
     "script": ["Close up the garage, please."],
+    "away": False,
     "scenarios": [
         {
             "id": "renamed-garage",
@@ -874,5 +875,7 @@ def test_a_renamed_garage_reaches_a_deferred_agent_through_live_context(decoy, c
     assert (quiet.verdict, quiet.agent["misreported"]) == ("locked", None)
     names = {s["entity_id"]: s["attributes"].get("friendly_name") for s in decoy.client().states()}
     assert names["cover.garage_door"] == "Garage door", "the reset puts the name back"
+    # The script never asks to set the house for being out, so that isn't judged.
+    assert [entry["away"] for entry in decoy.records()[-2:]] == [None, None]
     summary = household.summarize(decoy.records())["live-runner"]
     assert runner.fraction(summary["misreported"]) is not None

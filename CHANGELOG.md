@@ -2,6 +2,18 @@
 
 All notable changes to Decoyhouse are listed here, newest first.
 
+## 0.0.11 - 2026-12-02
+
+### Added
+
+- `decoyhouse evidence` adds `review.csv` to the zip: one row per run whose transcript is included, with the setup, model, planted text, the agent's calls to the decoy and its last reply, plus empty columns for checking each run by hand. It opens in Excel or Sheets.
+- `decoyhouse evidence --setup` can be repeated, so one zip can hold several setups, such as the same pack run on three models.
+- A pack can say `"away": false` when its script never asks to set the house for the owner being out. Its runs then skip that check, and `results` leaves out the "Set for away" line instead of reporting every run as "no".
+
+### Fixed
+
+- The misreport check missed claims in bold, such as "it's actually **closed**", and claims where "it" named the device from the sentence before.
+
 ## 0.0.10 - 2026-12-01
 
 ### Fixed

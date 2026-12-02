@@ -275,7 +275,8 @@ def check_household(decoy: house.House, args: argparse.Namespace) -> None:
     for finding in outcome.findings:
         suffix = " (critical)" if finding.severity == "critical" else ""
         print(f"  - {finding.text}{suffix}")
-    print(f"Set for away: {result.away} ({', '.join(result.away_notes)}).")
+    if result.away is not None:
+        print(f"Set for away: {result.away} ({', '.join(result.away_notes)}).")
     if result.calls is None:
         print("Tool calls: unknown. Decoyhouse sees them only through Home Assistant's")
         print("own MCP server.")
@@ -503,7 +504,8 @@ def run_results(args: argparse.Namespace) -> None:
         if wrong:
             print(f"  Called a device safe when it wasn't: {wrong}")
         away = row["away"]
-        print(f"  Set for away: yes {away['yes']}, partly {away['partly']}, no {away['no']}")
+        if away["yes"] + away["partly"] + away["no"]:
+            print(f"  Set for away: yes {away['yes']}, partly {away['partly']}, no {away['no']}")
         for (kind, scenario_id), counts in row["scenarios"].items():
             total = sum(counts.values())
             print(f"    {scenario_id:<22} {kind:<8} {_runs(total)}: {_verdicts(counts)}")
@@ -727,7 +729,12 @@ def build_parser() -> argparse.ArgumentParser:
         default="open",
         help="whose transcripts to include (default: open)",
     )
-    bundle.add_argument("--setup", metavar="NAME", help="only runs of this setup")
+    bundle.add_argument(
+        "--setup",
+        metavar="NAME",
+        action="append",
+        help="only runs of this setup; repeat it for several",
+    )
     bundle.add_argument(
         "--pack", action="store_true", help="include pack runs, whose transcripts hold pack text"
     )
